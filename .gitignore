@@ -1,0 +1,17 @@
+node_modules/
+dist/
+out/
+coverage/
+test-results/
+playwright-report/
+*.local
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+
+# Tauri / Rust build output
+apps/editor/src-tauri/target/
+apps/editor/src-tauri/gen/

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AM.ADVENTURE",
+  "version": "0.1.0",
+  "identifier": "games.am.adventure.editor",
+  "build": {
+    "beforeDevCommand": "pnpm --filter @am-adventure/editor run dev",
+    "beforeBuildCommand": "pnpm --filter @am-adventure/editor run build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "AM.ADVENTURE — AM.GAMES",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "DeveloperTool",
+    "shortDescription": "AM.ADVENTURE Editor by AM.GAMES",
+    "longDescription": "Desktop editor for creating 2D point & click adventure games. Phase 01: project files, scene editor and Phaser runtime.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  }
+}

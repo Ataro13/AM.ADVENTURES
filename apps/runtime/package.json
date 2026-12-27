@@ -1,0 +1,32 @@
+{
+  "name": "@am-adventure/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AM.ADVENTURE standalone runtime (game player): loads a project.json and plays its active scene with Phaser 3.",
+  "type": "module",
+  "main": "./src/main.tsx",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4174",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@am-adventure/core": "workspace:*",
+    "@am-adventure/project-system": "workspace:*",
+    "@am-adventure/renderer": "workspace:*",
+    "@am-adventure/scene-system": "workspace:*",
+    "@am-adventure/ui-components": "workspace:*",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7",
+    "vitest": "^3.0.5"
+  }
+}

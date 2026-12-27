@@ -1,0 +1,28 @@
+{
+  "name": "@am-adventure/project-system",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AM.ADVENTURE project file format: project.json schema (Zod), migrations, storage adapters, recent projects.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@am-adventure/core": "workspace:*",
+    "@am-adventure/scene-system": "workspace:*",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  }
+}

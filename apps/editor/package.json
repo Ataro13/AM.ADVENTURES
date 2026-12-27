@@ -1,0 +1,39 @@
+{
+  "name": "@am-adventure/editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AM.ADVENTURE Editor — desktop tool (Tauri 2 + React + Vite) for creating point & click adventures.",
+  "type": "module",
+  "main": "./src/main.tsx",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "typecheck": "tsc --noEmit",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@am-adventure/core": "workspace:*",
+    "@am-adventure/project-system": "workspace:*",
+    "@am-adventure/renderer": "workspace:*",
+    "@am-adventure/scene-system": "workspace:*",
+    "@am-adventure/ui-components": "workspace:*",
+    "@tauri-apps/api": "^2.1.1",
+    "@tauri-apps/plugin-dialog": "^2.0.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zod": "^3.23.8",
+    "zustand": "^5.0.2"
+  },
+  "devDependencies": {
+    "@am-adventure/core": "workspace:*",
+    "@tauri-apps/cli": "^2.2.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7",
+    "vitest": "^3.0.5"
+  }
+}
