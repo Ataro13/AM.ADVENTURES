@@ -827,3 +827,53 @@ test('block 06: validator — summary, broken graph issue, go-to navigation', as
 
   expect(errors).toEqual([]);
 });
+
+test('block 07: quests — demo quest editor + runtime door completion', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await createProject(page, 'Quest E2E');
+
+  const explorer = page.getByLabel('Project explorer');
+  await expect(explorer.getByText('The Stuck Door').first()).toBeVisible();
+
+  // Open the demo quest editor: two stages, door objective, rewards, clean validation.
+  await explorer.getByRole('button', { name: /The Stuck Door/ }).click();
+  const questEditor = page.getByRole('dialog', { name: 'Quest editor' });
+  await expect(questEditor).toBeVisible();
+  await expect(questEditor.locator('input[value="Open the creaky door"]')).toBeVisible();
+  await expect(questEditor.getByText('No issues.')).toBeVisible();
+  await page.screenshot({ path: 'docs/screenshots/block07-quest-editor.png' });
+  await questEditor.getByRole('button', { name: 'Close quest editor' }).click();
+
+  // Play: auto-start + visit-scene objective fire on mount.
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const canvas = page.locator('.viewport__phaser-host canvas');
+  await expect(canvas).toBeVisible();
+  const consolePanel = page.getByLabel('Console');
+  await expect(consolePanel.getByText(/\[quest\] Quest started: "The Stuck Door"/)).toBeVisible({
+    timeout: 20000,
+  });
+  await expect(
+    consolePanel.getByText(/Objective completed \(The Stuck Door \/ Orientation\)/),
+  ).toBeVisible({
+    timeout: 20000,
+  });
+
+  // Open the door: event objective completes, rewards + completion land in console.
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(box!.x + box!.width * 0.875, box!.y + box!.height * 0.55);
+  await expect(consolePanel.getByText(/creaks open/)).toBeVisible({ timeout: 20000 });
+  await expect(consolePanel.getByText(/Quest say: "The latch gives way/)).toBeVisible({
+    timeout: 20000,
+  });
+  await expect(consolePanel.getByText(/\[quest\] Quest completed: "The Stuck Door"/)).toBeVisible({
+    timeout: 20000,
+  });
+  await page.screenshot({ path: 'docs/screenshots/block07-quest-runtime.png' });
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+
+  expect(errors).toEqual([]);
+});

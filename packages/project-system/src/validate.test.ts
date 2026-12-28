@@ -94,6 +94,18 @@ describe('validateProjectDetailed (Block 6)', () => {
     ).toBe(true);
   });
 
+  it('surfaces quest issues with quest refs', () => {
+    const project = clone(createProject('Quest gaps'));
+    project.quests[0]!.stages[0]!.objectives[0]!.target = 'scene_missing';
+    const issues = validateProjectDetailed(project);
+    expect(
+      issues.some((i) => i.code === 'missing-scene' && i.questId === project.quests[0]!.id),
+    ).toBe(true);
+    // The untouched demo quest produces no quest issues of its own.
+    const clean = validateProjectDetailed(createProject('Quest clean'));
+    expect(clean.some((i) => i.questId !== undefined)).toBe(false);
+  });
+
   it('flags an unreachable scene', () => {
     const project = clone(createProject('Orphan scene'));
     const orphan = structuredClone(project.scenes[0]!);

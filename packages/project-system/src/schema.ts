@@ -11,6 +11,7 @@ import { HexColorSchema, IdSchema, SceneSchema } from '@am-adventure/scene-syste
 import { AssetDefinitionSchema } from '@am-adventure/asset-system';
 import { AudioCueSchema, AudioSettingsSchema } from '@am-adventure/audio-system';
 import { VisualGraphSchema } from '@am-adventure/event-system';
+import { QuestDefinitionSchema } from '@am-adventure/quest-system';
 
 /**
  * `project.json` document schema.
@@ -89,6 +90,8 @@ export const ProjectSchema = z
     })),
     /** Visual Logic graphs (Block 4). Additive + zod-defaulted; v4 unchanged. */
     visualGraphs: z.array(VisualGraphSchema).max(256).default([]),
+    /** Quests (Block 7). Additive + zod-defaulted; v4 unchanged. */
+    quests: z.array(QuestDefinitionSchema).max(64).default([]),
   })
   .superRefine((project, ctx) => {
     if (!project.scenes.some((scene) => scene.id === project.activeSceneId)) {
@@ -262,6 +265,17 @@ export const ProjectSchema = z
         });
       }
       cueIds.add(cue.id);
+    }
+    const questIds = new Set<string>();
+    for (const quest of project.quests) {
+      if (questIds.has(quest.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `duplicate quest id "${quest.id}"`,
+          path: ['quests'],
+        });
+      }
+      questIds.add(quest.id);
     }
     const assetIds = new Set<string>();
     for (const asset of project.assets) {

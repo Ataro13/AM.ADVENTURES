@@ -25,10 +25,12 @@
     "@am-adventure/interaction-system": "workspace:*",
     "@am-adventure/inventory-system": "workspace:*",
     "@am-adventure/scene-system": "workspace:*",
-    "phaser": "^3.80.1"
+    "phaser": "^3.80.1",
+    "@am-adventure/quest-system": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.7.2",
-    "vitest": "^3.0.5"
+    "vitest": "^3.0.5",
+    "@am-adventure/quest-system": "workspace:*"
   }
 }

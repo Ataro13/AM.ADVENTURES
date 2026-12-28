@@ -1,5 +1,6 @@
 import { resolveAudioCue } from '@am-adventure/audio-system';
 import { validateVisualGraph } from '@am-adventure/event-system';
+import { validateQuest } from '@am-adventure/quest-system';
 import type { Project } from './schema.js';
 
 /**
@@ -21,6 +22,7 @@ export interface ProjectValidationIssue {
   hotspotId?: string;
   dialogueId?: string;
   graphId?: string;
+  questId?: string;
   nodeId?: string;
   assetId?: string;
   cueId?: string;
@@ -281,6 +283,24 @@ export function validateProjectDetailed(project: Project): ProjectValidationIssu
         message: `Visual graph "${graph.name}": ${issue.message}`,
         graphId: graph.id,
         ...(issue.nodeId ? { nodeId: issue.nodeId } : {}),
+      });
+    }
+  }
+
+  // --- quests (Block 7; reuse the quest-system validator)
+  const questDirectory = {
+    itemIds: project.items.map((i) => i.id),
+    sceneIds: project.scenes.map((s) => s.id),
+    dialogueIds: project.dialogues.map((d) => d.id),
+    variableIds: project.visualGraphs.flatMap((g) => g.variables.map((v) => v.id)),
+  };
+  for (const quest of project.quests) {
+    for (const issue of validateQuest(quest, questDirectory)) {
+      issues.push({
+        severity: issue.severity,
+        code: issue.code,
+        message: `Quest "${quest.name}": ${issue.message}`,
+        questId: quest.id,
       });
     }
   }

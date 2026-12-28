@@ -745,3 +745,42 @@ describe('editor store — Block 4 visual logic graphs', () => {
     expect(state().visualEditorId).toBe(copyId);
   });
 });
+
+describe('editor store — Block 7 quests', () => {
+  it('demo ships The Stuck Door; CRUD and editor pruning work', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Quest Demo', {});
+    const state = () => store.getState();
+    const demo = state().project!.quests.find((q) => q.name === 'The Stuck Door')!;
+    expect(demo).toBeDefined();
+    expect(demo.stages).toHaveLength(2);
+    expect(demo.stages[1]!.objectives[0]!.kind).toBe('event');
+    expect(demo.stages[1]!.objectives[0]!.target).toBe('door-opened');
+
+    state().addQuest();
+    expect(state().project!.quests).toHaveLength(2);
+    const createdId = state().questEditorId!;
+    expect(createdId).not.toBe(demo.id);
+
+    state().duplicateQuest(demo.id);
+    expect(state().project!.quests).toHaveLength(3);
+    expect(state().questEditorId).not.toBe(demo.id);
+    expect(state().questEditorId).not.toBe(createdId);
+
+    // Deleting the open quest closes its editor; deleting another does not.
+    const openId = state().questEditorId!;
+    state().deleteQuest(demo.id);
+    expect(state().questEditorId).toBe(openId);
+    state().deleteQuest(openId);
+    expect(state().questEditorId).toBeNull();
+  });
+
+  it('updateQuest replaces the definition in place', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Quest Update', {});
+    const state = () => store.getState();
+    const demo = state().project!.quests[0]!;
+    state().updateQuest({ ...demo, description: 'Updated description' });
+    expect(state().project!.quests[0]!.description).toBe('Updated description');
+  });
+});

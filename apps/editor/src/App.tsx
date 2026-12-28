@@ -22,6 +22,7 @@ import { ItemEditor } from './components/ItemEditor.js';
 import { CombinationEditor } from './components/CombinationEditor.js';
 import { DialogueEditor } from './components/DialogueEditor.js';
 import { VisualLogicEditor } from './components/VisualLogicEditor.js';
+import { QuestEditor } from './components/QuestEditor.js';
 import { Dialog } from './components/Dialog.js';
 import type { RecentProject } from '@am-adventure/project-system';
 
@@ -58,6 +59,7 @@ export default function App() {
   const itemEditorId = useEditorStore((s) => s.itemEditorId);
   const dialogueEditorId = useEditorStore((s) => s.dialogueEditorId);
   const visualEditorId = useEditorStore((s) => s.visualEditorId);
+  const questEditorId = useEditorStore((s) => s.questEditorId);
   const combinationEditorId = useEditorStore((s) => s.combinationEditorId);
 
   const [dialog, setDialog] = useState<DialogKind>(null);
@@ -572,6 +574,13 @@ export default function App() {
           project={project}
           graphId={visualEditorId}
           onClose={() => useEditorStore.getState().openVisualGraphEditor(null)}
+        />
+      )}
+      {questEditorId && project.quests.some((q) => q.id === questEditorId) && (
+        <QuestEditor
+          project={project}
+          questId={questEditorId}
+          onClose={() => useEditorStore.getState().openQuestEditor(null)}
         />
       )}
       {dialog === 'about' && (

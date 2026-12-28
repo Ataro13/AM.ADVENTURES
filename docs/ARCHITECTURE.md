@@ -65,6 +65,7 @@ core         ──► (ничего)
 
 Целевые пакеты мастер-архитектуры, ещё не созданные (см. ROADMAP):
 `asset-system` (Block 2), `audio-system` (Block 3), `event-system`
+(Block 4), `quest-system` (Block 7)
 (ядро Visual Logic, Block 4), `scripting-api`/`script-compiler`
 (Block 5), `puzzle-system`, `quest-system`, `cutscene-system`,
 `save-system`, `exporter`, `plugin-system`, `shared-types`.

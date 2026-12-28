@@ -145,6 +145,9 @@ export default function App() {
         {
           graphs: projectRef.current.visualGraphs,
         },
+        {
+          quests: projectRef.current.quests,
+        },
       )
       .then(
         () => undefined,

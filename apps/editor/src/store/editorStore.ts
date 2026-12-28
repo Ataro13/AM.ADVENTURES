@@ -17,6 +17,8 @@ import { createAudioCue } from '@am-adventure/audio-system';
 import type { AudioCue, AudioSettings } from '@am-adventure/audio-system';
 import { createVisualGraph, createVlVariable } from '@am-adventure/event-system';
 import type { VisualGraph, VlVariableType } from '@am-adventure/event-system';
+import { createQuestDefinition } from '@am-adventure/quest-system';
+import type { QuestDefinition } from '@am-adventure/quest-system';
 import type {
   Project,
   ProjectSettings,
@@ -103,6 +105,7 @@ export interface EditorState {
   dialogueEditorId: string | null;
   /** Visual Logic graph open in the VL editor dialog, if any (Block 4). */
   visualEditorId: string | null;
+  questEditorId: string | null;
   /** Editor preference (not persisted in the project): snap edits to grid. */
   snapToGrid: boolean;
   runtimeState: RuntimeState;
@@ -225,6 +228,11 @@ export interface EditorState {
   openVisualGraphEditor(graphId: string | null): void;
   addVisualVariable(graphId: string, name: string, type: VlVariableType): void;
   deleteVisualVariable(graphId: string, variableId: string): void;
+  addQuest(): void;
+  duplicateQuest(questId: string): void;
+  deleteQuest(questId: string): void;
+  updateQuest(quest: QuestDefinition): void;
+  openQuestEditor(questId: string | null): void;
 
   setAudioSettings(patch: {
     masterVolume?: number;
@@ -480,6 +488,10 @@ export function createEditorStore(deps: EditorDeps) {
         next.visualGraphs.some((g) => g.id === current.visualEditorId)
           ? current.visualEditorId
           : null,
+      questEditorId:
+        current.questEditorId !== null && next.quests.some((q) => q.id === current.questEditorId)
+          ? current.questEditorId
+          : null,
       past: options.resetHistory
         ? []
         : options.history && previous
@@ -531,6 +543,7 @@ export function createEditorStore(deps: EditorDeps) {
       combinationEditorId: null,
       dialogueEditorId: null,
       visualEditorId: null,
+      questEditorId: null,
       runtimeState: 'idle',
       consoleEntries: [],
       past: [],
@@ -1914,6 +1927,62 @@ export function createEditorStore(deps: EditorDeps) {
           ),
         });
         applyProject(set, get, next, { history: true });
+      },
+
+      addQuest() {
+        const project = get().project;
+        if (!project) return;
+        const quest = createQuestDefinition(`Quest ${project.quests.length + 1}`);
+        const next = touchProject({ ...project, quests: [...project.quests, quest] });
+        applyProject(set, get, next, { history: true });
+        set({ questEditorId: quest.id });
+        logger.info(`Created quest "${quest.name}"`, 'editor');
+      },
+
+      duplicateQuest(questId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.quests.find((q) => q.id === questId);
+        if (!source) return;
+        const copy: QuestDefinition = {
+          ...structuredClone(source),
+          id: createId('quest'),
+          name: `${source.name} copy`.slice(0, 120),
+        };
+        const next = touchProject({ ...project, quests: [...project.quests, copy] });
+        applyProject(set, get, next, { history: true });
+        set({ questEditorId: copy.id });
+        logger.info(`Duplicated quest "${source.name}"`, 'editor');
+      },
+
+      deleteQuest(questId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.quests.find((q) => q.id === questId);
+        if (!source) return;
+        const next = touchProject({
+          ...project,
+          quests: project.quests.filter((q) => q.id !== questId),
+        });
+        applyProject(set, get, next, { history: true });
+        if (get().questEditorId === questId) {
+          set({ questEditorId: null });
+        }
+        logger.info(`Deleted quest "${source.name}"`, 'editor');
+      },
+
+      updateQuest(quest) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          quests: project.quests.map((q) => (q.id === quest.id ? quest : q)),
+        });
+        applyProject(set, get, next, { history: true });
+      },
+
+      openQuestEditor(questId) {
+        set({ questEditorId: questId });
       },
 
       setProjectLocale(locale) {

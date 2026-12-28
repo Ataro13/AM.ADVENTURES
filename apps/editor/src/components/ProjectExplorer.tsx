@@ -1051,6 +1051,70 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
         )}
       </div>
 
+      {/* ---------------------------------------------------------------- quests (Block 7) */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">Quests — {project.quests.length}</span>
+          <Button
+            small
+            variant="ghost"
+            onClick={() => store().addQuest()}
+            title="Create a quest (opens the quest editor)"
+            aria-label="Create quest"
+          >
+            <PlusIcon width={12} height={12} /> New
+          </Button>
+        </div>
+        {project.quests.length === 0 ? (
+          <p className="explorer__empty">
+            No quests yet. Quests track stages and objectives from game events.
+          </p>
+        ) : (
+          <ul className="explorer__list">
+            {project.quests.map((quest) => {
+              const objectiveCount = quest.stages.reduce((n, s) => n + s.objectives.length, 0);
+              return (
+                <li key={quest.id} className="explorer__entity-row">
+                  <button
+                    type="button"
+                    className="explorer__item"
+                    onClick={() => store().openQuestEditor(quest.id)}
+                    title="Open in the quest editor"
+                  >
+                    <span className="explorer__item-label">{quest.name}</span>
+                    <span className="explorer__item-meta">
+                      {quest.stages.length} stage{quest.stages.length === 1 ? '' : 's'} ·{' '}
+                      {objectiveCount} objective{objectiveCount === 1 ? '' : 's'}
+                      {quest.startEvent ? ` · starts on "${quest.startEvent}"` : ''}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title="Duplicate quest"
+                    aria-label="Duplicate quest"
+                    onClick={() => store().duplicateQuest(quest.id)}
+                  >
+                    <CopyIcon width={13} height={13} />
+                  </button>
+                  <span className="explorer__entity-actions">
+                    <button
+                      type="button"
+                      className="explorer__entity-delete"
+                      title="Delete quest"
+                      aria-label="Delete quest"
+                      onClick={() => store().deleteQuest(quest.id)}
+                    >
+                      <TrashIcon width={13} height={13} />
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
       {/* ----------------------------------------------------------- walkable areas */}
       <div className="explorer__section">
         <div className="explorer__section-row">

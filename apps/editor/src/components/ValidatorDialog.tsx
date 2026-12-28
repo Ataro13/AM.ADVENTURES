@@ -15,6 +15,7 @@ function navigate(issue: ProjectValidationIssue, onClose: () => void): void {
   if (issue.sceneId) store.selectScene(issue.sceneId);
   if (issue.sceneId && issue.hotspotId) store.selectHotspot(issue.hotspotId);
   if (issue.dialogueId) store.openDialogueEditor(issue.dialogueId);
+  else if (issue.questId) store.openQuestEditor(issue.questId);
   else if (issue.graphId) store.openVisualGraphEditor(issue.graphId);
   onClose();
 }
@@ -46,7 +47,9 @@ export function ValidatorDialog({ project, onClose }: { project: Project; onClos
         ) : (
           <ul className="validator__list">
             {issues.map((issue, index) => {
-              const navigable = Boolean(issue.sceneId || issue.dialogueId || issue.graphId);
+              const navigable = Boolean(
+                issue.sceneId || issue.dialogueId || issue.graphId || issue.questId,
+              );
               return (
                 <li key={`${issue.code}-${index}`} className="validator__row">
                   <span className={`validator__severity validator__severity--${issue.severity}`}>

@@ -20,6 +20,7 @@ import type {
 } from '@am-adventure/inventory-system';
 import type { AudioCue, AudioSettings } from '@am-adventure/audio-system';
 import type { VisualGraph } from '@am-adventure/event-system';
+import type { QuestDefinition } from '@am-adventure/quest-system';
 
 /**
  * Pure render-model mapping from a scene document (format v2).
@@ -527,6 +528,11 @@ export interface AudioRuntimeData {
 /** Visual Logic graphs handed to the runtime at mount (Block 4). */
 export interface VisualRuntimeData {
   graphs: readonly VisualGraph[];
+}
+
+/** Quest definitions handed to the runtime at mount (Block 7). */
+export interface QuestRuntimeData {
+  quests: readonly QuestDefinition[];
 }
 
 /** Dialogue graphs + active locale handed to the runtime at mount (Phase 06). */

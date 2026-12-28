@@ -45,6 +45,7 @@ import {
   createVlNode,
   createVlVariable,
 } from '@am-adventure/event-system';
+import { createQuestDefinition } from '@am-adventure/quest-system';
 import { MIN_RUNTIME_VERSION, PROJECT_FORMAT_VERSION } from './schema.js';
 import { backfillAssets } from './assets.js';
 import {
@@ -741,6 +742,47 @@ export function createProject(
     createVlEdge(doorSetNodeId, doorSayNodeId),
   );
 
+  // Block 7 demo quest: enter the workshop, then open the creaky door
+  // (the same door-opened event the Visual Logic graph above listens to).
+  const demoQuest = createQuestDefinition('The Stuck Door');
+  demoQuest.description = 'Enter the workshop, then force the creaky door open.';
+  demoQuest.stages = [
+    {
+      id: createId('stage'),
+      name: 'Orientation',
+      objectives: [
+        {
+          id: createId('objective'),
+          title: 'Enter the workshop',
+          kind: 'visit-scene',
+          target: scene.id,
+          hidden: false,
+          optional: false,
+          rewards: [],
+        },
+      ],
+    },
+    {
+      id: createId('stage'),
+      name: 'The creaky door',
+      objectives: [
+        {
+          id: createId('objective'),
+          title: 'Open the creaky door',
+          kind: 'event',
+          target: 'door-opened',
+          hidden: false,
+          optional: false,
+          rewards: [
+            { type: 'say', text: 'The latch gives way — the way is open!' },
+            { type: 'play-sound', sound: 'creak' },
+          ],
+        },
+      ],
+    },
+  ];
+  demoQuest.rewards = [{ type: 'log', text: 'The way through the door is open.' }];
+
   const timestamp = nowIso();
   const base = {
     id: createId('project'),
@@ -772,6 +814,7 @@ export function createProject(
     characters: [mira, bram],
     dialogues: [bramDialogue],
     visualGraphs: [doorGraph],
+    quests: [demoQuest],
     locale: 'en',
     items: [ropeItem, hookItem, grapplingItem],
     combinations: [grapplingRecipe],

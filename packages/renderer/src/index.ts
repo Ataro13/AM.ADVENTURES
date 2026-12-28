@@ -28,5 +28,6 @@ export type {
   RenderWalkModel,
   RuntimeCallbacks,
   RuntimeState,
+  QuestRuntimeData,
   VisualRuntimeData,
 } from './types.js';

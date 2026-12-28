@@ -26,10 +26,12 @@
     "@am-adventure/interaction-system": "workspace:*",
     "@am-adventure/inventory-system": "workspace:*",
     "@am-adventure/scene-system": "workspace:*",
-    "zod": "^3.23.8"
+    "zod": "^3.23.8",
+    "@am-adventure/quest-system": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.7.2",
-    "vitest": "^3.0.5"
+    "vitest": "^3.0.5",
+    "@am-adventure/quest-system": "workspace:*"
   }
 }

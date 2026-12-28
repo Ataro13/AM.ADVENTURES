@@ -68,6 +68,9 @@ importers:
       '@am-adventure/project-system':
         specifier: workspace:*
         version: link:../../packages/project-system
+      '@am-adventure/quest-system':
+        specifier: workspace:*
+        version: link:../../packages/quest-system
       '@am-adventure/renderer':
         specifier: workspace:*
         version: link:../../packages/renderer
@@ -335,9 +338,28 @@ importers:
       '@am-adventure/inventory-system':
         specifier: workspace:*
         version: link:../inventory-system
+      '@am-adventure/quest-system':
+        specifier: workspace:*
+        version: link:../quest-system
       '@am-adventure/scene-system':
         specifier: workspace:*
         version: link:../scene-system
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.5
+        version: 3.2.7
+
+  packages/quest-system:
+    dependencies:
+      '@am-adventure/core':
+        specifier: workspace:*
+        version: link:../core
       zod:
         specifier: ^3.23.8
         version: 3.25.76
@@ -372,6 +394,9 @@ importers:
       '@am-adventure/inventory-system':
         specifier: workspace:*
         version: link:../inventory-system
+      '@am-adventure/quest-system':
+        specifier: workspace:*
+        version: link:../quest-system
       '@am-adventure/scene-system':
         specifier: workspace:*
         version: link:../scene-system

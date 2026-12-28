@@ -2,7 +2,7 @@
   "name": "@am-adventure/editor",
   "version": "0.1.0",
   "private": true,
-  "description": "AM.ADVENTURE Editor \u2014 desktop tool (Tauri 2 + React + Vite) for creating point & click adventures.",
+  "description": "AM.ADVENTURE Editor — desktop tool (Tauri 2 + React + Vite) for creating point & click adventures.",
   "type": "module",
   "main": "./src/main.tsx",
   "scripts": {
@@ -32,7 +32,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zod": "^3.23.8",
-    "zustand": "^5.0.2"
+    "zustand": "^5.0.2",
+    "@am-adventure/quest-system": "workspace:*"
   },
   "devDependencies": {
     "@am-adventure/core": "workspace:*",
@@ -42,6 +43,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.7.2",
     "vite": "^6.0.7",
-    "vitest": "^3.0.5"
+    "vitest": "^3.0.5",
+    "@am-adventure/quest-system": "workspace:*"
   }
 }

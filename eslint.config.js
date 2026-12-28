@@ -44,6 +44,7 @@ const forbidAm = (...allowed) =>
     'asset-system',
     'audio-system',
     'event-system',
+    'quest-system',
   ])
     .filter((name) => !allowed.includes(name))
     .map(AM);
@@ -128,6 +129,7 @@ export default tseslint.config(
         'asset-system',
         'audio-system',
         'event-system',
+        'quest-system',
       ),
       ...HOST_ONLY,
       'phaser',
@@ -151,6 +153,12 @@ export default tseslint.config(
     ['packages/event-system/src/**/*.ts'],
     [...forbidAm('core', 'event-system'), ...HOST_ONLY, 'phaser'],
     'event-system is a leaf: only @am-adventure/core may be imported.',
+  ),
+  // Quest core is a leaf too (core only); project composes, renderer tracks.
+  boundary(
+    ['packages/quest-system/src/**/*.ts'],
+    [...forbidAm('core', 'quest-system'), ...HOST_ONLY, 'phaser'],
+    'quest-system is a leaf: only @am-adventure/core may be imported.',
   ),
   // Renderer: domain systems + Phaser; never the document composer, React or Tauri.
   boundary(

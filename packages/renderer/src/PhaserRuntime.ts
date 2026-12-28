@@ -57,6 +57,14 @@ import { AudioEngine } from '@am-adventure/audio-system';
 import type { AudioSettings } from '@am-adventure/audio-system';
 import { initialVariableState, runVisualGraph } from '@am-adventure/event-system';
 import type { VisualGraph, VlEffect, VlVariableState } from '@am-adventure/event-system';
+import { handleQuestEvent, seedQuestRuntime } from '@am-adventure/quest-system';
+import type {
+  QuestDefinition,
+  QuestEffect,
+  QuestNotification,
+  QuestRuntimeState,
+  QuestStepResult,
+} from '@am-adventure/quest-system';
 import { polygonCentroid } from '@am-adventure/scene-system';
 import type { PlacedCharacter, Scene, Vec2 } from '@am-adventure/scene-system';
 import type Phaser from 'phaser';
@@ -74,6 +82,7 @@ import type {
   AudioRuntimeData,
   HoverInteractionInfo,
   VisualRuntimeData,
+  QuestRuntimeData,
   DialogueRuntimeData,
   InventoryRuntimeData,
   RenderCharacterModel,
@@ -184,6 +193,11 @@ export class PhaserRuntime {
   private visualState: VlVariableState = {};
   private visualRunner: ((eventName: string, payload: string) => Promise<void>) | null = null;
   private vlEventDepth = 0;
+  private questDefs: readonly QuestDefinition[] = [];
+  private questState: QuestRuntimeState | null = null;
+  private questRunner: ((eventName: string, payload: string) => void) | null = null;
+  private questEventDepth = 0;
+  private pendingQuestStep: QuestStepResult | null = null;
   private dialogueLocale = 'en';
   private dialogueActiveFlag = false;
   private dialogueApiRef: {
@@ -317,6 +331,17 @@ export class PhaserRuntime {
    */
   emitGameEvent(eventName: string, payload = ''): void {
     this.callbacks.onGameEvent?.(eventName, payload);
+    const qRunner = this.questRunner;
+    if (qRunner && this.questEventDepth < 8) {
+      this.questEventDepth += 1;
+      try {
+        qRunner(eventName, payload);
+      } catch {
+        // Quest tracking must never break event dispatch.
+      } finally {
+        this.questEventDepth -= 1;
+      }
+    }
     const runner = this.visualRunner;
     if (!runner || this.vlEventDepth >= 8) {
       return;
@@ -341,6 +366,20 @@ export class PhaserRuntime {
 
   private seedAudio(data: AudioRuntimeData): void {
     this.audioEngine.seed(data.cues, data.settings);
+  }
+
+  private seedQuests(data: QuestRuntimeData): void {
+    this.questDefs = data.quests;
+    const step = seedQuestRuntime(data.quests);
+    this.questState = step.state;
+    // On re-mounts the runner already exists and the fresh seed becomes
+    // the live state directly (no notification flush needed).
+    this.pendingQuestStep = this.questRunner ? null : step;
+  }
+
+  /** Current quest runtime snapshot (deep copy for hosts/tests). */
+  questSnapshot(): QuestRuntimeState | null {
+    return this.questState ? structuredClone(this.questState) : null;
   }
 
   private seedDialogues(data: DialogueRuntimeData): void {
@@ -371,6 +410,7 @@ export class PhaserRuntime {
     dialoguesData?: DialogueRuntimeData,
     audioData?: AudioRuntimeData,
     visualData?: VisualRuntimeData,
+    questData?: QuestRuntimeData,
   ): Promise<void> {
     this.charactersRef.current = characters;
     this.scenesRegistry = allScenes ? [...allScenes] : [scene];
@@ -385,6 +425,9 @@ export class PhaserRuntime {
     }
     if (visualData) {
       this.seedVisual(visualData);
+    }
+    if (questData) {
+      this.seedQuests(questData);
     }
     if (this.game) {
       this.setScene(scene, characters);
@@ -1082,11 +1125,15 @@ export class PhaserRuntime {
 
     const endDialogue = (dialogueName: string | null): void => {
       if (!this.dialogueActiveFlag && dialogueSession === null) return;
+      const endedDialogueId = dialogueSession?.dialogueId ?? null;
       dialogueSession = null;
       this.dialogueActiveFlag = false;
       this.callbacks.onDialogueChange?.(null);
       if (dialogueName) {
         this.log('info', `Dialogue "${dialogueName}" ended`);
+      }
+      if (endedDialogueId) {
+        this.emitGameEvent('dialogue-ended', endedDialogueId);
       }
     };
 
@@ -1223,6 +1270,7 @@ export class PhaserRuntime {
         }
         dialogueSession = createDialogueSession(dialogue);
         this.dialogueActiveFlag = true;
+        this.emitGameEvent('dialogue-started', dialogueId);
         this.log('info', `Dialogue "${dialogue.name}" started`);
         this.callbacks.onDialogRequest?.(dialogueId);
         runDialogueAction({ type: 'start' });
@@ -2120,6 +2168,77 @@ export class PhaserRuntime {
         }
       }
     };
+
+    /* ------------------------------------------------- Block 7: quest tracking */
+    const logQuestNotification = (n: QuestNotification): void => {
+      switch (n.type) {
+        case 'quest-started':
+          this.log('info', `[quest] Quest started: "${n.questName}"`);
+          break;
+        case 'objective-completed':
+          this.log(
+            'info',
+            `[quest] Objective completed (${n.questName} / ${n.stageName ?? ''}): ${n.objectiveTitle ?? ''}${n.hidden ? ' (hidden)' : ''}`,
+          );
+          break;
+        case 'stage-completed':
+          this.log('info', `[quest] Stage completed (${n.questName}): ${n.stageName ?? ''}`);
+          break;
+        case 'quest-completed':
+          this.log('info', `[quest] Quest completed: "${n.questName}"`);
+          break;
+      }
+    };
+
+    const applyQuestEffect = (effect: QuestEffect): void => {
+      switch (effect.type) {
+        case 'give-item':
+          addItemToInventory(effect.itemId, effect.quantity, false);
+          break;
+        case 'remove-item':
+          removeItemFromInventory(effect.itemId, effect.quantity);
+          break;
+        case 'set-variable':
+          this.visualState[effect.variableId] = effect.value;
+          break;
+        case 'say':
+          this.log('info', `Quest say: "${effect.text}"`);
+          sayAsPlayer(effect.text);
+          break;
+        case 'play-sound':
+          this.emitSound(effect.sound);
+          break;
+        case 'emit-event':
+          this.emitGameEvent(effect.eventName, '');
+          break;
+        case 'log':
+          this.log('info', `[quest] ${effect.text}`);
+          break;
+      }
+    };
+
+    const runQuestStep = (step: QuestStepResult): void => {
+      this.questState = step.state;
+      for (const n of step.notifications) logQuestNotification(n);
+      for (const e of step.effects) applyQuestEffect(e);
+    };
+
+    this.questRunner = (eventName: string, payload: string): void => {
+      if (!this.questState || this.questDefs.length === 0) return;
+      const ctx = interactionContext();
+      const step = handleQuestEvent(this.questDefs, this.questState, eventName, payload, {
+        variables: this.visualState,
+        flags: ctx.flags,
+        itemCounts: ctx.itemCounts ?? {},
+      });
+      runQuestStep(step);
+    };
+
+    if (this.pendingQuestStep) {
+      const step = this.pendingQuestStep;
+      this.pendingQuestStep = null;
+      runQuestStep(step);
+    }
 
     this.setState('playing');
     this.log('info', `Runtime started: "${scene.name}" (${scene.width}x${scene.height})`);
