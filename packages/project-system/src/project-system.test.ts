@@ -97,9 +97,12 @@ describe('createProject (Phase 02 demo room)', () => {
     const bramHotspot = scene.hotspots.find((h) => h.name === 'Bram')!;
     const bramDefault = bramHotspot.interactions.find((a) => a.id === bramHotspot.defaultActionId)!;
     expect(bramDefault.verb).toBe('talk-to');
-    expect(bramDefault.responses.some((r) => r.kind === 'say' && r.speaker === 'target')).toBe(
-      true,
-    );
+    // Phase 06: talking to Bram now starts the demo dialogue graph.
+    const bramDialog = bramDefault.responses.find((r) => r.kind === 'dialog');
+    expect(bramDialog?.kind === 'dialog' && bramDialog.dialogId.length > 0).toBe(true);
+    expect(project.dialogues).toHaveLength(1);
+    expect(project.dialogues[0]?.name).toBe('Bram at the Workshop');
+    expect(project.dialogues[0]?.localization.locales).toEqual(['en', 'fr']);
 
     // The Street door leads back to the main scene.
     const backDoor = street.hotspots.find((h) => h.name === 'Workshop door')!;
@@ -229,9 +232,18 @@ describe('migrations', () => {
   it('upgrades a v2 (Phase 02) document to v3 with an empty character roster', () => {
     const v2 = { ...createProject('Phase Two'), formatVersion: 2 };
     delete (v2 as { characters?: unknown }).characters;
+    // A genuine v2 file also has no Phase 05/06 fields; the dialogue graph
+    // references characters, so it must go too for a faithful v2 shape.
+    delete (v2 as { dialogues?: unknown }).dialogues;
     v2.scenes = v2.scenes.map((scene) => {
       const copy = { ...scene } as Record<string, unknown>;
       delete copy.characters;
+      // v2 hotspots had no interaction actions either (Phase 04).
+      copy.hotspots = (scene.hotspots as Array<Record<string, unknown>>).map((h) => {
+        const hc = { ...h };
+        delete hc.interactions;
+        return hc;
+      });
       return copy as typeof scene;
     });
     const migrated = migrateProject(v2);
@@ -348,5 +360,42 @@ describe('phase 05: demo inventory puzzle', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) throw new Error('parse failed');
     expect(parsed.value.inventory.entries).toEqual([{ itemId: grappling.id, quantity: 2 }]);
+  });
+});
+
+describe('dialogues (Phase 06)', () => {
+  it('demo dialogue: 11 nodes, valid references, en+fr texts', () => {
+    const project = createProject('Dialogue Demo');
+    expect(ProjectSchema.safeParse(project).success).toBe(true);
+    const dialogue = project.dialogues[0]!;
+    expect(dialogue.nodes).toHaveLength(11);
+    expect(dialogue.edges).toHaveLength(13);
+    const choice = dialogue.nodes.find((n) => n.kind === 'choice');
+    if (choice?.kind !== 'choice') throw new Error('choice node expected');
+    expect(choice.options).toHaveLength(3);
+    const ropeOption = choice.options.find((o) => o.conditions.some((c) => c.kind === 'has-item'));
+    expect(ropeOption?.hidden).toBe(true);
+    expect(dialogue.localization.texts.fr?.dbram_1).toContain('Bonjour');
+  });
+
+  it('rejects dialogue nodes referencing missing items/characters/scenes', () => {
+    const project = createProject('Broken Dialogue');
+    const dialogue = project.dialogues[0]!;
+    const brokenGive = structuredClone(dialogue);
+    brokenGive.nodes.push({
+      id: 'node_give_missing',
+      kind: 'give-item',
+      position: { x: 0, y: 0 },
+      itemId: 'item_missing',
+    } as never);
+    const withBroken = { ...project, dialogues: [brokenGive] };
+    expect(ProjectSchema.safeParse(withBroken).success).toBe(false);
+
+    const brokenDialogRef = structuredClone(project);
+    const bram = brokenDialogRef.scenes[0]!.hotspots.find((h) => h.name === 'Bram')!;
+    const talk = bram.interactions.find((a) => a.verb === 'talk-to')!;
+    const resp = talk.responses.find((r) => r.kind === 'dialog');
+    if (resp?.kind === 'dialog') resp.dialogId = 'dialogue_missing';
+    expect(ProjectSchema.safeParse(brokenDialogRef).success).toBe(false);
   });
 });

@@ -2,6 +2,12 @@ import './styles.css';
 
 export { Button } from './Button.js';
 export { InventoryBar } from './InventoryBar.js';
+export { DialoguePlayer } from './DialoguePlayer.js';
+export type {
+  DialoguePlayerChoice,
+  DialoguePlayerLine,
+  DialoguePlayerProps,
+} from './DialoguePlayer.js';
 export type { InventoryBarItem, InventoryBarProps } from './InventoryBar.js';
 export type { ButtonProps, ButtonVariant } from './Button.js';
 export { cx } from './cx.js';
@@ -26,6 +32,7 @@ export {
   PlusIcon,
   RedoIcon,
   SaveIcon,
+  ChatIcon,
   SortIcon,
   SquareIcon,
   StopIcon,

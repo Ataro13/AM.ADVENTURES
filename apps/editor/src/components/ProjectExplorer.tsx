@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Button,
+  ChatIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   CircleIcon,
@@ -769,6 +770,68 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
                 </li>
               );
             })}
+          </ul>
+        )}
+      </div>
+
+      {/* --------------------------------------------------------------- dialogues */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">Dialogues — {project.dialogues.length}</span>
+          <Button
+            small
+            variant="ghost"
+            onClick={() => store().addDialogue()}
+            title="Create dialogue (opens the Dialogue Editor)"
+            aria-label="Create dialogue"
+          >
+            <PlusIcon width={12} height={12} /> New
+          </Button>
+        </div>
+        {project.dialogues.length === 0 ? (
+          <p className="explorer__empty">
+            No dialogues yet. A dialogue is a node graph of lines, choices and actions — try talking
+            to Bram.
+          </p>
+        ) : (
+          <ul className="explorer__list">
+            {project.dialogues.map((dialogue) => (
+              <li key={dialogue.id} className="explorer__entity-row">
+                <button
+                  type="button"
+                  className="explorer__item"
+                  onClick={() => store().openDialogueEditor(dialogue.id)}
+                  title="Open in the dialogue editor"
+                >
+                  <ChatIcon width={13} height={13} />{' '}
+                  <span className="explorer__item-label">{dialogue.name}</span>
+                  <span className="explorer__item-meta">
+                    {dialogue.nodes.length} nodes · {dialogue.edges.length} edges ·{' '}
+                    {dialogue.localization.locales.join('/')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="explorer__entity-delete"
+                  title="Duplicate dialogue"
+                  aria-label="Duplicate dialogue"
+                  onClick={() => store().duplicateDialogue(dialogue.id)}
+                >
+                  <CopyIcon width={13} height={13} />
+                </button>
+                <span className="explorer__entity-actions">
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title="Delete dialogue"
+                    aria-label="Delete dialogue"
+                    onClick={() => store().deleteDialogue(dialogue.id)}
+                  >
+                    <TrashIcon width={13} height={13} />
+                  </button>
+                </span>
+              </li>
+            ))}
           </ul>
         )}
       </div>

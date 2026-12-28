@@ -21,6 +21,7 @@
       "@am-adventure/character-system": ["packages/character-system/src/index.ts"],
       "@am-adventure/interaction-system": ["packages/interaction-system/src/index.ts"],
       "@am-adventure/inventory-system": ["packages/inventory-system/src/index.ts"],
+      "@am-adventure/dialogue-system": ["packages/dialogue-system/src/index.ts"],
       "@am-adventure/project-system": ["packages/project-system/src/index.ts"],
       "@am-adventure/renderer": ["packages/renderer/src/index.ts"],
       "@am-adventure/ui-components": ["packages/ui-components/src/index.ts"]

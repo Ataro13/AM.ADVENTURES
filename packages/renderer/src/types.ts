@@ -7,6 +7,7 @@ import type {
   CharacterDirection,
 } from '@am-adventure/character-system';
 import type { AppError } from '@am-adventure/core';
+import type { Dialogue, DialogueChoiceOptionInfo } from '@am-adventure/dialogue-system';
 import type {
   CursorKind,
   InteractionAction,
@@ -484,6 +485,31 @@ export interface InventoryRuntimeData {
   initialState: InventoryState;
 }
 
+/** Dialogue graphs + active locale handed to the runtime at mount (Phase 06). */
+export interface DialogueRuntimeData {
+  dialogues: readonly Dialogue[];
+  locale: string;
+}
+
+/** One rendered dialogue line (Phase 06); hosts feed it to DialoguePlayer. */
+export interface DialogueSnapshotLine {
+  /** CharacterDefinition id, or null for the narrator. */
+  characterId: string | null;
+  characterName: string;
+  portrait: string | null;
+  emotion: string;
+  text: string;
+  textSpeed: number;
+  durationMs: number | null;
+}
+
+/** Current dialogue overlay state; null snapshot = no dialogue running. */
+export interface DialogueSnapshot {
+  dialogueId: string;
+  line: DialogueSnapshotLine | null;
+  choices: DialogueChoiceOptionInfo[] | null;
+}
+
 /** Change details accompanying an `onInventoryChange` callback. */
 export interface InventoryChangeInfo {
   /** Item just added (pickup/combine result) — drives the pickup animation. */
@@ -507,6 +533,8 @@ export interface RuntimeCallbacks {
   onSound?: (name: string) => void;
   /** Inventory contents/selection changed (Phase 05); hosts persist/render. */
   onInventoryChange?: (state: InventoryState, change: InventoryChangeInfo) => void;
+  /** Dialogue overlay changed (Phase 06); null = dialogue ended. */
+  onDialogueChange?: (snapshot: DialogueSnapshot | null) => void;
   onStateChange?: (state: RuntimeState) => void;
   onLog?: (level: 'info' | 'warn' | 'error', message: string) => void;
   onError?: (error: AppError) => void;

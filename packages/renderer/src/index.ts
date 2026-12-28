@@ -9,6 +9,9 @@ export {
   toRenderModel,
 } from './types.js';
 export type {
+  DialogueRuntimeData,
+  DialogueSnapshot,
+  DialogueSnapshotLine,
   HoverInteractionInfo,
   InventoryChangeInfo,
   InventoryRuntimeData,

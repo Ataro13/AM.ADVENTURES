@@ -360,6 +360,7 @@ export function Inspector({ project, scene }: InspectorProps) {
             ]}
             scenes={project.scenes.map((sc) => ({ id: sc.id, name: sc.name }))}
             items={project.items.map((i) => ({ id: i.id, name: i.name }))}
+            dialogues={project.dialogues.map((d) => ({ id: d.id, name: d.name }))}
             onChange={patchHotspot}
           />
           <div className="inspector__actions">

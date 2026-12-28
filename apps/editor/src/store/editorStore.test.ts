@@ -540,3 +540,94 @@ describe('editor store — Phase 05 items, combinations, inventory', () => {
     });
   });
 });
+
+describe('editor store — Phase 06 dialogues', () => {
+  it('adds, updates, duplicates and deletes dialogues (editor opens on create)', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Dialogues', {});
+    const state = () => store.getState();
+
+    state().addDialogue();
+    const created = state().project!.dialogues.find((d) => d.name.startsWith('Dialogue '))!;
+    expect(created).toBeDefined();
+    expect(state().dialogueEditorId).toBe(created.id);
+
+    state().updateDialogue(created.id, { ...created, name: 'Greeting' });
+    expect(state().project!.dialogues.find((d) => d.id === created.id)?.name).toBe('Greeting');
+
+    state().duplicateDialogue(created.id);
+    expect(state().project!.dialogues).toHaveLength(3); // demo + created + copy
+    expect(state().dialogueEditorId).not.toBe(created.id);
+
+    state().deleteDialogue(created.id);
+    expect(state().project!.dialogues.some((d) => d.id === created.id)).toBe(false);
+  });
+
+  it('deleteDialogue strips dialog responses from hotspot actions', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Cascade D', {});
+    const state = () => store.getState();
+    const demo = state().project!.dialogues[0]!;
+
+    state().deleteDialogue(demo.id);
+    const scene = getActiveScene(state().project!);
+    const bram = scene.hotspots.find((h) => h.name === 'Bram')!;
+    expect(bram.interactions.every((a) => a.responses.every((r) => r.kind !== 'dialog'))).toBe(
+      true,
+    );
+    expect(state().project!.dialogues).toHaveLength(0);
+  });
+
+  it('deleteItem removes give-item nodes and has-item conditions from dialogues', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Cascade I', {});
+    const state = () => store.getState();
+    const rope = state().project!.items.find((i) => i.name === 'Rope')!;
+    const dialogue = state().project!.dialogues[0]!;
+
+    state().updateDialogue(dialogue.id, {
+      ...dialogue,
+      nodes: [
+        ...dialogue.nodes,
+        { id: 'node_give_rope', kind: 'give-item', position: { x: 0, y: 0 }, itemId: rope.id },
+      ],
+      edges: [
+        ...dialogue.edges,
+        {
+          id: 'edge_give',
+          source: dialogue.startNodeId,
+          sourceHandle: null,
+          target: 'node_give_rope',
+        },
+      ],
+    });
+
+    state().deleteItem(rope.id);
+    const updated = state().project!.dialogues[0]!;
+    expect(updated.nodes.some((n) => n.id === 'node_give_rope')).toBe(false);
+    expect(updated.edges.some((e) => e.target === 'node_give_rope')).toBe(false);
+    const choice = updated.nodes.find((n) => n.kind === 'choice');
+    if (choice?.kind !== 'choice') throw new Error('choice expected');
+    const ropeOption = choice.options.find((o) => o.id === 'opt_rope')!;
+    expect(ropeOption.conditions).toEqual([]);
+  });
+
+  it('deleteCharacter nulls dialogue speaker references', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Cascade C', {});
+    const state = () => store.getState();
+    const bram = state().project!.characters.find((c) => c.name === 'Bram')!;
+
+    state().deleteCharacter(bram.id);
+    const dialogue = state().project!.dialogues[0]!;
+    const lines = dialogue.nodes.filter((n) => n.kind === 'line');
+    expect(lines.every((n) => n.kind !== 'line' || n.characterId !== bram.id)).toBe(true);
+  });
+
+  it('setProjectLocale updates the project locale', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Locale', {});
+    store.getState().setProjectLocale('fr');
+    expect(store.getState().project!.locale).toBe('fr');
+  });
+});

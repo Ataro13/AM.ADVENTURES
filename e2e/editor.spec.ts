@@ -28,6 +28,17 @@ async function createProject(page: import('@playwright/test').Page, name: string
   await expect(page.getByLabel(/Scene .* editor canvas/)).toBeVisible();
 }
 
+/** Clicks a dialogue box twice: complete typewriter, then advance. */
+async function advanceDialogueLine(
+  page: import('@playwright/test').Page,
+  box: import('@playwright/test').Locator,
+): Promise<void> {
+  await box.click();
+  await page.waitForTimeout(250);
+  await box.click();
+  await page.waitForTimeout(250);
+}
+
 test('full flow: create, scene, entity, drag, inspector, play/pause/stop', async ({ page }) => {
   await page.goto('/');
 
@@ -358,13 +369,33 @@ test('phase 04: interactions — examine window, open door to Street, talk to Br
     timeout: 25000,
   });
 
-  // Talk to Bram the NPC: hover label + both spoken lines.
+  // Talk to Bram the NPC: the talk action starts the Phase 06 dialogue
+  // graph. Advance the two opening lines, choose the street-door answer
+  // (the rope option stays hidden — nothing is carried in this test), read
+  // Bram's reply and let the dialogue end.
   const bram = at(0.64, 0.732);
   await page.mouse.move(bram.x, bram.y);
   await expect(chip).toHaveText('Talk to Bram', { timeout: 10000 });
   await page.mouse.click(bram.x, bram.y);
-  await expect(consolePanel.getByText(/Mind the mechanism/)).toBeVisible({ timeout: 25000 });
-  await expect(consolePanel.getByText(/take it slow/)).toBeVisible({ timeout: 15000 });
+  await expect(consolePanel.getByText(/Dialogue "Bram at the Workshop" started/)).toBeVisible({
+    timeout: 25000,
+  });
+  const dialogueBox = page.locator('.viewport__dialogue .am-dialogue');
+  await expect(dialogueBox.getByText(/Well met, Mira/)).toBeVisible({ timeout: 15000 });
+  await advanceDialogueLine(page, dialogueBox);
+  await expect(dialogueBox.getByText(/looking for a way up/)).toBeVisible({ timeout: 15000 });
+  await advanceDialogueLine(page, dialogueBox);
+  await expect(dialogueBox.getByRole('button', { name: /street door/ })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(dialogueBox.getByRole('button', { name: /Show the rope/ })).toHaveCount(0);
+  await dialogueBox.getByRole('button', { name: /street door/ }).click();
+  await expect(dialogueBox.getByText(/It sticks in wet weather/)).toBeVisible({ timeout: 15000 });
+  await advanceDialogueLine(page, dialogueBox);
+  await expect(page.locator('.viewport__dialogue')).toHaveCount(0, { timeout: 10000 });
+  await expect(consolePanel.getByText(/Dialogue "Bram at the Workshop" ended/)).toBeVisible({
+    timeout: 10000,
+  });
 
   // Examine the window.
   const win = at(0.8, 0.3);
@@ -496,4 +527,100 @@ test('phase 05: inventory — pick up rope & hook, show rope to Bram, combine, h
   await expect(slot('Grappling Hook')).toBeVisible({ timeout: 15000 });
   await expect(page.locator('.am-inventory-slot[data-item-id]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
+});
+
+test('phase 06: dialogue graph editor + preview, runtime rope branch, persist', async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await page.getByLabel('Project name').fill('Phase Six Dialogue');
+  await page.getByRole('button', { name: 'Create Project' }).click();
+  const explorer = page.getByLabel('Project explorer');
+  await expect(explorer).toBeVisible();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const consolePanel = page.getByLabel('Console');
+
+  // Open the demo dialogue in the graph editor.
+  await expect(explorer.getByText(/Dialogues — 1/)).toBeVisible();
+  await explorer.getByRole('button', { name: /Bram at the Workshop/ }).click();
+  const editor = page.getByRole('dialog', { name: 'Dialogue editor' });
+  await expect(editor).toBeVisible();
+  await expect(editor.locator('.react-flow__node')).toHaveCount(11, { timeout: 20000 });
+  await expect(editor.locator('.react-flow__edge')).toHaveCount(13, { timeout: 10000 });
+
+  // Select the greeting line: properties show its text and emotion.
+  await editor.locator('.dialogue-node', { hasText: 'Well met, Mira' }).click();
+  await expect(page.getByLabel('Line text')).toHaveValue(/Well met, Mira/);
+  await expect(page.getByLabel('Line emotion')).toHaveValue('stern');
+
+  // In-editor preview: greeting → Mira → choices (rope option hidden: the
+  // preview inventory is empty) → advice → condition false branch → end.
+  await page.getByRole('button', { name: 'Preview dialogue' }).click();
+  const preview = editor.locator('.dialogue-editor__preview');
+  await expect(preview).toBeVisible();
+  await expect(preview.getByText(/Well met, Mira/)).toBeVisible({ timeout: 10000 });
+  const previewBox = preview.locator('.am-dialogue');
+  await advanceDialogueLine(page, previewBox);
+  await expect(preview.getByText(/looking for a way up/)).toBeVisible({ timeout: 10000 });
+  await advanceDialogueLine(page, previewBox);
+  await expect(preview.getByRole('button', { name: /Any advice/ })).toBeVisible({ timeout: 10000 });
+  await expect(preview.getByRole('button', { name: /Show the rope/ })).toHaveCount(0);
+  await preview.getByRole('button', { name: /Any advice/ }).click();
+  await expect(preview.getByText(/iron hook by the door/)).toBeVisible({ timeout: 10000 });
+  await advanceDialogueLine(page, previewBox);
+  await expect(preview.getByText(/finished grappling hook/)).toBeVisible({ timeout: 10000 });
+  await advanceDialogueLine(page, previewBox);
+  await expect(preview.locator('.dialogue-editor__preview-log')).toContainText('dialogue ended', {
+    timeout: 10000,
+  });
+  await page.getByRole('button', { name: 'Close preview' }).click();
+  await page.getByRole('button', { name: 'Close dialogue editor' }).click();
+  await expect(editor).toBeHidden();
+
+  // Runtime: pick up the Rope first so the hidden choice appears.
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const canvas = page.locator('.viewport__phaser-host canvas');
+  await expect(canvas).toBeVisible();
+  await page.waitForTimeout(1500);
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  const at = (fx: number, fy: number) => ({
+    x: box!.x + box!.width * fx,
+    y: box!.y + box!.height * fy,
+  });
+  const ropePoint = at(486 / 1280, 533 / 720);
+  await page.mouse.click(ropePoint.x, ropePoint.y);
+  await expect(consolePanel.getByText(/Picked up "Rope"/)).toBeVisible({ timeout: 60000 });
+
+  const bramPoint = at(0.64, 0.732);
+  await page.mouse.click(bramPoint.x, bramPoint.y);
+  const dialogueBox = page.locator('.viewport__dialogue .am-dialogue');
+  await expect(dialogueBox.getByText(/Well met, Mira/)).toBeVisible({ timeout: 30000 });
+  await advanceDialogueLine(page, dialogueBox);
+  await advanceDialogueLine(page, dialogueBox);
+  await expect(dialogueBox.getByRole('button', { name: /Show the rope/ })).toBeVisible({
+    timeout: 15000,
+  });
+  await dialogueBox.getByRole('button', { name: /Show the rope/ }).click();
+  await expect(dialogueBox.getByText(/Hemp rope, well kept/)).toBeVisible({ timeout: 15000 });
+  await advanceDialogueLine(page, dialogueBox);
+  await expect(page.locator('.viewport__dialogue')).toHaveCount(0, { timeout: 10000 });
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+
+  // Persistence: reload (autosave) and reopen the graph — still 11 nodes.
+  await page.reload();
+  await expect(page.getByLabel('Project explorer')).toBeVisible();
+  await page
+    .getByLabel('Project explorer')
+    .getByRole('button', { name: /Bram at the Workshop/ })
+    .click();
+  const editor2 = page.getByRole('dialog', { name: 'Dialogue editor' });
+  await expect(editor2.locator('.react-flow__node')).toHaveCount(11, { timeout: 20000 });
+  await page.getByRole('button', { name: 'Close dialogue editor' }).click();
+
+  expect(errors).toEqual([]);
 });

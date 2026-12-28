@@ -10,10 +10,12 @@ import {
   SquareIcon,
   TypeIcon,
   XIcon,
+  DialoguePlayer,
   InventoryBar,
 } from '@am-adventure/ui-components';
 import type { InventoryBarItem } from '@am-adventure/ui-components';
 import { PhaserRuntime } from '@am-adventure/renderer';
+import type { DialogueSnapshot } from '@am-adventure/renderer';
 import type { InventoryState } from '@am-adventure/inventory-system';
 import type { HoverInteractionInfo, RuntimeState } from '@am-adventure/renderer';
 import {
@@ -164,6 +166,7 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
     addedItemId: string | null;
   }>({ entries: [], selectedItemId: null, addedItemId: null });
   const invAddedTimerRef = useRef<number | null>(null);
+  const [dialogueSnap, setDialogueSnap] = useState<DialogueSnapshot | null>(null);
   const projectItems = useEditorStore((s) => s.project?.items);
   const inventoryUi = useEditorStore((s) => s.project?.inventoryUi);
 
@@ -172,6 +175,7 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
       onLog: (level, message) => logRef.current(level, message),
       onError: (error) => errorRef.current(error.message),
       onHoverInteraction: (info) => setHoverInfo(info),
+      onDialogueChange: (snapshot) => setDialogueSnap(snapshot),
       onInventoryChange: (state, change) => {
         setInvView({
           entries: state.entries,
@@ -231,6 +235,7 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
               initialState: projectNow.inventory,
             }
           : undefined,
+        projectNow ? { dialogues: projectNow.dialogues, locale: projectNow.locale } : undefined,
       )
       .then(
         () => undefined,
@@ -993,6 +998,16 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
                   onMove={(from, to) => runtimeRef.current?.moveInventoryItem(from, to)}
                   onCombine={(a, b) => runtimeRef.current?.combineInventoryItems(a, b)}
                   onSort={() => runtimeRef.current?.sortInventory()}
+                />
+              </div>
+            )}
+            {dialogueSnap && (
+              <div className="viewport__dialogue">
+                <DialoguePlayer
+                  line={dialogueSnap.line}
+                  choices={dialogueSnap.choices}
+                  onAdvance={() => runtimeRef.current?.advanceDialogue()}
+                  onChoose={(optionId) => runtimeRef.current?.chooseDialogueOption(optionId)}
                 />
               </div>
             )}

@@ -40,6 +40,8 @@ interface HotspotInteractionsProps {
   scenes: SceneOption[];
   /** Project items for required-item selects + add/remove-item responses. */
   items: Array<{ id: string; name: string }>;
+  /** Project dialogues for start-dialogue responses (Phase 06). */
+  dialogues: Array<{ id: string; name: string }>;
   onChange(patch: Partial<SceneHotspot>): void;
 }
 
@@ -48,6 +50,7 @@ const CONDITION_KINDS: Array<{ kind: InteractionCondition['kind']; label: string
   { kind: 'state-is', label: 'State is' },
   { kind: 'state-not', label: 'State is not' },
   { kind: 'flag', label: 'Story flag' },
+  { kind: 'has-item', label: 'Has item' },
 ];
 
 const RESPONSE_KINDS: Array<{ kind: InteractionResponse['kind']; label: string }> = [
@@ -56,7 +59,7 @@ const RESPONSE_KINDS: Array<{ kind: InteractionResponse['kind']; label: string }
   { kind: 'set-flag', label: 'Set story flag' },
   { kind: 'animation', label: 'Play animation' },
   { kind: 'sound', label: 'Play sound' },
-  { kind: 'dialog', label: 'Start dialog' },
+  { kind: 'dialog', label: 'Start dialogue' },
   { kind: 'event', label: 'Fire event' },
   { kind: 'goto-scene', label: 'Go to scene' },
   { kind: 'add-item', label: 'Add item to inventory' },
@@ -71,6 +74,8 @@ function defaultCondition(kind: InteractionCondition['kind']): InteractionCondit
       return { kind, targetId: '', state: '' };
     case 'flag':
       return { kind, flag: '', value: true };
+    case 'has-item':
+      return { kind, itemId: '', quantity: 1 };
     case 'always':
       return { kind: 'always' };
   }
@@ -111,6 +116,7 @@ export function HotspotInteractions({
   targets,
   scenes,
   items,
+  dialogues,
   onChange,
 }: HotspotInteractionsProps) {
   const makeDefaultResponse = (kind: InteractionResponse['kind']): InteractionResponse => {
@@ -432,6 +438,40 @@ export function HotspotInteractions({
                                 <span>is true</span>
                               </label>
                             </>
+                          ) : condition.kind === 'has-item' ? (
+                            <>
+                              <select
+                                value={condition.itemId}
+                                aria-label="Condition item"
+                                onChange={(event) => {
+                                  const next = [...action.conditions];
+                                  next[ci] = { ...condition, itemId: event.target.value };
+                                  patchAction(action.id, { conditions: next });
+                                }}
+                              >
+                                <option value="">— item —</option>
+                                {items.map((item) => (
+                                  <option key={item.id} value={item.id}>
+                                    {item.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="number"
+                                min={1}
+                                max={999}
+                                value={condition.quantity}
+                                aria-label="Condition quantity"
+                                onChange={(event) => {
+                                  const next = [...action.conditions];
+                                  next[ci] = {
+                                    ...condition,
+                                    quantity: Math.max(1, num(event.target.value) ?? 1),
+                                  };
+                                  patchAction(action.id, { conditions: next });
+                                }}
+                              />
+                            </>
                           ) : null}
                           <button
                             type="button"
@@ -506,6 +546,7 @@ export function HotspotInteractions({
                             response={response}
                             scenes={scenes}
                             items={items}
+                            dialogues={dialogues}
                             targetDatalistId={targetDatalistId}
                             onPatch={(patch) => {
                               const next = [...action.responses];
@@ -600,12 +641,14 @@ function ResponseFields({
   response,
   scenes,
   items,
+  dialogues,
   targetDatalistId,
   onPatch,
 }: {
   response: InteractionResponse;
   scenes: SceneOption[];
   items: Array<{ id: string; name: string }>;
+  dialogues: Array<{ id: string; name: string }>;
   targetDatalistId: string;
   onPatch(patch: Partial<InteractionResponse>): void;
 }) {
@@ -722,15 +765,23 @@ function ResponseFields({
       );
     case 'dialog':
       return (
-        <input
-          type="text"
+        <select
           value={response.dialogId}
-          placeholder="dialog id"
-          aria-label="Dialog id"
+          aria-label="Dialogue"
           onChange={(event) =>
             onPatch({ dialogId: event.target.value } as Partial<InteractionResponse>)
           }
-        />
+        >
+          <option value="">— pick a dialogue —</option>
+          {dialogues.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+          {response.dialogId && !dialogues.some((d) => d.id === response.dialogId) ? (
+            <option value={response.dialogId}>{response.dialogId} (missing)</option>
+          ) : null}
+        </select>
       );
     case 'event':
       return (

@@ -123,8 +123,16 @@ export const InteractionConditionSchema = z.discriminatedUnion('kind', [
     flag: ShortText,
     value: z.boolean().default(true),
   }),
+  z.object({
+    kind: z.literal('has-item'),
+    /** Item that must be carried (Phase 05 inventory integration). */
+    itemId: IdSchema,
+    /** How many copies must be carried (default 1). */
+    quantity: z.number().int().min(1).max(999).default(1),
+  }),
 ]);
 export type InteractionCondition = z.infer<typeof InteractionConditionSchema>;
+export type HasItemCondition = Extract<InteractionCondition, { kind: 'has-item' }>;
 
 /* ----------------------------------------------------------------- responses */
 

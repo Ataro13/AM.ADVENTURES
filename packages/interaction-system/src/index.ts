@@ -13,6 +13,7 @@ export {
 export type {
   CursorKind,
   GotoSceneResponse,
+  HasItemCondition,
   AddItemResponse,
   RemoveItemResponse,
   InteractionAction,

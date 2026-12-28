@@ -21,6 +21,15 @@ import {
   resolveCombination,
   sortEntries as sortInventoryEntries,
 } from '@am-adventure/inventory-system';
+import {
+  createDialogueSession,
+  stepDialogue,
+  type Dialogue,
+  type DialogueEffect,
+  type DialogueHostContext,
+  type DialogueSession,
+} from '@am-adventure/dialogue-system';
+
 import type {
   InventoryState,
   ItemCombination,
@@ -57,6 +66,7 @@ import {
 } from './types.js';
 import type {
   HoverInteractionInfo,
+  DialogueRuntimeData,
   InventoryRuntimeData,
   RenderCharacterModel,
   RenderHotspotModel,
@@ -152,6 +162,19 @@ export class PhaserRuntime {
       combine: (aId: string, bId: string) => void;
     } | null;
   } = { current: null };
+  /** Phase 06: dialogue graphs + locale (seeded at mount). */
+  private dialogues: readonly Dialogue[] = [];
+  private dialogueLocale = 'en';
+  private dialogueActiveFlag = false;
+  private dialogueApiRef: {
+    current: {
+      start: (dialogueId: string) => void;
+      advance: () => void;
+      choose: (optionId: string) => void;
+      stop: () => void;
+      isActive: () => boolean;
+    } | null;
+  } = { current: null };
   private readonly callbacks: RuntimeCallbacks;
 
   constructor(callbacks: RuntimeCallbacks = {}) {
@@ -216,6 +239,36 @@ export class PhaserRuntime {
     this.inventoryApiRef.current?.combine(aId, bId);
   }
 
+  /** Starts a dialogue graph by id (Phase 06). */
+  startDialogue(dialogueId: string): void {
+    this.dialogueApiRef.current?.start(dialogueId);
+  }
+
+  /** Advances the running dialogue past the current line. */
+  advanceDialogue(): void {
+    this.dialogueApiRef.current?.advance();
+  }
+
+  /** Chooses an option of the running dialogue's current choice node. */
+  chooseDialogueOption(optionId: string): void {
+    this.dialogueApiRef.current?.choose(optionId);
+  }
+
+  /** True while a dialogue overlay is running (world input is blocked). */
+  isDialogueActive(): boolean {
+    return this.dialogueApiRef.current?.isActive() ?? false;
+  }
+
+  /** Switches the locale used to resolve subsequent dialogue texts. */
+  setDialogueLocale(locale: string): void {
+    this.dialogueLocale = locale || 'en';
+  }
+
+  private seedDialogues(data: DialogueRuntimeData): void {
+    this.dialogues = data.dialogues;
+    this.dialogueLocale = data.locale || 'en';
+  }
+
   private seedInventory(data: InventoryRuntimeData): void {
     this.inventoryItems = data.items;
     this.inventoryCombinations = data.combinations;
@@ -236,11 +289,15 @@ export class PhaserRuntime {
     characters: readonly CharacterDefinition[] = [],
     allScenes?: readonly Scene[],
     inventoryData?: InventoryRuntimeData,
+    dialoguesData?: DialogueRuntimeData,
   ): Promise<void> {
     this.charactersRef.current = characters;
     this.scenesRegistry = allScenes ? [...allScenes] : [scene];
     if (inventoryData) {
       this.seedInventory(inventoryData);
+    }
+    if (dialoguesData) {
+      this.seedDialogues(dialoguesData);
     }
     if (this.game) {
       this.setScene(scene, characters);
@@ -393,6 +450,9 @@ export class PhaserRuntime {
     const interactionContext = (): InteractionContext => ({
       states: Object.fromEntries(interactionStates),
       flags: interactionFlags,
+      itemCounts: Object.fromEntries(
+        this.inventoryState.entries.map((entry) => [entry.itemId, entry.quantity]),
+      ),
     });
 
     const playerRuntime = (): CharacterRuntime | null => {
@@ -742,8 +802,7 @@ export class PhaserRuntime {
             break;
           }
           case 'dialog': {
-            this.log('info', `Dialog requested: "${resp.dialogId}"`);
-            this.callbacks.onDialogRequest?.(resp.dialogId);
+            this.dialogueApiRef.current?.start(resp.dialogId);
             break;
           }
           case 'event': {
@@ -922,12 +981,181 @@ export class PhaserRuntime {
       return hotspot;
     };
 
+    /* -------------------------------------------- Phase 06: dialogue graphs */
+
+    let dialogueSession: DialogueSession | null = null;
+
+    const dialogueHostContext = (): DialogueHostContext => ({
+      states: Object.fromEntries(interactionStates),
+      flags: interactionFlags,
+      countItem: (itemId: string) => countItem(this.inventoryState, itemId),
+    });
+
+    const endDialogue = (dialogueName: string | null): void => {
+      if (!this.dialogueActiveFlag && dialogueSession === null) return;
+      dialogueSession = null;
+      this.dialogueActiveFlag = false;
+      this.callbacks.onDialogueChange?.(null);
+      if (dialogueName) {
+        this.log('info', `Dialogue "${dialogueName}" ended`);
+      }
+    };
+
+    const applyDialogueEffects = (dialogue: Dialogue, effects: DialogueEffect[]): void => {
+      for (const effect of effects) {
+        switch (effect.type) {
+          case 'line': {
+            const def = effect.characterId
+              ? (this.charactersRef.current.find((c) => c.id === effect.characterId) ?? null)
+              : null;
+            if (effect.voice) {
+              this.log('info', `Sound: "${effect.voice}"`);
+              this.callbacks.onSound?.(effect.voice);
+            }
+            this.callbacks.onDialogueChange?.({
+              dialogueId: dialogue.id,
+              line: {
+                characterId: effect.characterId,
+                characterName: def?.name ?? 'Narrator',
+                portrait: effect.portrait ?? def?.portrait?.dataUrl ?? null,
+                emotion: effect.emotion,
+                text: effect.text,
+                textSpeed: effect.textSpeed,
+                durationMs: effect.durationMs,
+              },
+              choices: null,
+            });
+            break;
+          }
+          case 'choices': {
+            this.callbacks.onDialogueChange?.({
+              dialogueId: dialogue.id,
+              line: null,
+              choices: effect.options,
+            });
+            break;
+          }
+          case 'set-flag': {
+            interactionFlags[effect.flag] = effect.value;
+            this.log('info', `Flag "${effect.flag}" set to ${effect.value}`);
+            break;
+          }
+          case 'give-item': {
+            addItemToInventory(effect.itemId, 1, false);
+            break;
+          }
+          case 'remove-item': {
+            removeItemFromInventory(effect.itemId, 1);
+            break;
+          }
+          case 'play-sound': {
+            this.log('info', `Sound: "${effect.sound}"`);
+            this.callbacks.onSound?.(effect.sound);
+            break;
+          }
+          case 'play-animation': {
+            const rt = effect.characterId
+              ? ([...charRuntimes.values()].find(
+                  (r) => r.model.characterId === effect.characterId,
+                ) ?? null)
+              : playerRuntime();
+            const clip = rt?.model.animations.find(
+              (a) => a.name === effect.animation || a.id === effect.animation,
+            );
+            if (rt && clip) {
+              playClip(rt, clip.id);
+              this.log(
+                'info',
+                `Character "${rt.model.name}" plays animation "${effect.animation}"`,
+              );
+            } else {
+              this.log('warn', `Animation "${effect.animation}" not found for dialogue`);
+            }
+            break;
+          }
+          case 'event': {
+            this.log('info', `Event "${effect.name}" fired`);
+            this.callbacks.onGameEvent?.(effect.name, '');
+            break;
+          }
+          case 'change-scene': {
+            const targetScene = this.scenesRegistry.find((sc) => sc.id === effect.sceneId);
+            this.log('info', `Entering scene "${targetScene?.name ?? effect.sceneId}" (dialogue)`);
+            endDialogue(null);
+            this.pendingEntryPoint = effect.entryPoint;
+            activeRun = null;
+            if (targetScene) {
+              this.setScene(targetScene, this.charactersRef.current);
+            }
+            this.callbacks.onSceneTransition?.(effect.sceneId);
+            break;
+          }
+          case 'end': {
+            endDialogue(dialogue.name);
+            break;
+          }
+        }
+      }
+    };
+
+    const runDialogueAction = (
+      action: { type: 'start' } | { type: 'advance' } | { type: 'choose'; optionId: string },
+    ): void => {
+      if (!dialogueSession) return;
+      const dialogue = this.dialogues.find((d) => d.id === dialogueSession?.dialogueId);
+      if (!dialogue) {
+        endDialogue(null);
+        return;
+      }
+      const result = stepDialogue(
+        dialogue,
+        dialogueSession,
+        action,
+        dialogueHostContext(),
+        this.dialogueLocale,
+      );
+      dialogueSession = result.session;
+      applyDialogueEffects(dialogue, result.effects);
+      if (result.session.ended) {
+        dialogueSession = null;
+        this.dialogueActiveFlag = false;
+      }
+    };
+
+    this.dialogueApiRef.current = {
+      start: (dialogueId: string) => {
+        const dialogue = this.dialogues.find((d) => d.id === dialogueId);
+        if (!dialogue) {
+          this.log('warn', `Dialogue "${dialogueId}" not found`);
+          return;
+        }
+        if (dialogueSession) {
+          endDialogue(null);
+        }
+        dialogueSession = createDialogueSession(dialogue);
+        this.dialogueActiveFlag = true;
+        this.log('info', `Dialogue "${dialogue.name}" started`);
+        this.callbacks.onDialogRequest?.(dialogueId);
+        runDialogueAction({ type: 'start' });
+      },
+      advance: () => runDialogueAction({ type: 'advance' }),
+      choose: (optionId: string) => runDialogueAction({ type: 'choose', optionId }),
+      stop: () => {
+        if (dialogueSession || this.dialogueActiveFlag) {
+          endDialogue(null);
+        }
+      },
+      isActive: () => dialogueSession !== null,
+    };
+
     const handlePointerMove = (worldX: number, worldY: number): void => {
       lastPointer = { x: worldX, y: worldY };
+      if (this.dialogueActiveFlag) return;
       refreshHoverAtPointer();
     };
 
     const cycleHoverVerb = (): void => {
+      if (this.dialogueActiveFlag) return;
       if (this.selectedItemId) {
         const name = itemNameOf(this.selectedItemId);
         this.selectedItemId = null;
@@ -1115,6 +1343,7 @@ export class PhaserRuntime {
     };
 
     const handleRuntimeClick = (worldX: number, worldY: number): void => {
+      if (this.dialogueActiveFlag) return;
       const model = modelRef.current;
       const sceneDoc = sceneRef.current;
       const point: Vec2 = {
@@ -1728,6 +1957,11 @@ export class PhaserRuntime {
     this.sceneRef = null;
     this.charactersRef.current = [];
     this.selectedItemId = null;
+    if (this.dialogueActiveFlag) {
+      this.dialogueActiveFlag = false;
+      this.callbacks.onDialogueChange?.(null);
+    }
+    this.dialogueApiRef.current = null;
     this.setState('stopped');
     // Only log a real teardown: stop() is also called defensively on
     // unmounts/remounts where nothing was ever mounted.
@@ -1742,6 +1976,7 @@ export class PhaserRuntime {
     characters?: readonly CharacterDefinition[],
     allScenes?: readonly Scene[],
   ): void {
+    this.dialogueApiRef.current?.stop();
     if (characters !== undefined) {
       this.charactersRef.current = characters;
     }

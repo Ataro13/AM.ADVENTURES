@@ -36,6 +36,8 @@ import type {
   CharacterDefinition,
 } from '@am-adventure/character-system';
 import { createItemCombination, createItemDefinition } from '@am-adventure/inventory-system';
+import { createDialogue } from '@am-adventure/dialogue-system';
+import type { Dialogue, DialogueNode } from '@am-adventure/dialogue-system';
 import type {
   InventoryState,
   InventoryUiSettings,
@@ -89,6 +91,8 @@ export interface EditorState {
   itemEditorId: string | null;
   /** Combination open in the Combination Editor dialog, if any (Phase 05). */
   combinationEditorId: string | null;
+  /** Dialogue open in the Dialogue Editor dialog, if any (Phase 06). */
+  dialogueEditorId: string | null;
   /** Editor preference (not persisted in the project): snap edits to grid. */
   snapToGrid: boolean;
   runtimeState: RuntimeState;
@@ -183,6 +187,14 @@ export interface EditorState {
   /** Runtime inventory sync (no undo history; autosaved with the project). */
   setInventory(state: InventoryState): void;
   updateInventoryUi(patch: Partial<InventoryUiSettings>): void;
+
+  /* dialogues (Phase 06) */
+  addDialogue(): void;
+  duplicateDialogue(dialogueId: string): void;
+  deleteDialogue(dialogueId: string): void;
+  updateDialogue(dialogueId: string, dialogue: Dialogue): void;
+  openDialogueEditor(dialogueId: string | null): void;
+  setProjectLocale(locale: string): void;
 
   /* selection */
   selectEntities(ids: string[]): void;
@@ -422,6 +434,11 @@ export function createEditorStore(deps: EditorDeps) {
         next.combinations.some((c) => c.id === current.combinationEditorId)
           ? current.combinationEditorId
           : null,
+      dialogueEditorId:
+        current.dialogueEditorId !== null &&
+        next.dialogues.some((d) => d.id === current.dialogueEditorId)
+          ? current.dialogueEditorId
+          : null,
       past: options.resetHistory
         ? []
         : options.history && previous
@@ -471,6 +488,7 @@ export function createEditorStore(deps: EditorDeps) {
       characterEditorId: null,
       itemEditorId: null,
       combinationEditorId: null,
+      dialogueEditorId: null,
       runtimeState: 'idle',
       consoleEntries: [],
       past: [],
@@ -1129,6 +1147,15 @@ export function createEditorStore(deps: EditorDeps) {
             ...scene,
             characters: scene.characters.filter((p) => p.characterId !== characterId),
           })),
+          dialogues: project.dialogues.map((dialogue) => ({
+            ...dialogue,
+            nodes: dialogue.nodes.map((node) =>
+              (node.kind === 'line' || node.kind === 'play-animation') &&
+              node.characterId === characterId
+                ? { ...node, characterId: null }
+                : node,
+            ),
+          })),
         });
         applyProject(set, get, next, { history: true });
         set({ characterEditorId: null });
@@ -1305,6 +1332,46 @@ export function createEditorStore(deps: EditorDeps) {
               })),
             })),
           })),
+          dialogues: project.dialogues.map((dialogue) => {
+            const removedNodeIds = new Set(
+              dialogue.nodes
+                .filter(
+                  (n) =>
+                    (n.kind === 'give-item' || n.kind === 'remove-item') && n.itemId === itemId,
+                )
+                .map((n) => n.id),
+            );
+            const stripItemConditions = (
+              conditions: { kind: string; itemId?: string }[],
+            ): { kind: string; itemId?: string }[] =>
+              conditions.filter((c) => !(c.kind === 'has-item' && c.itemId === itemId));
+            return {
+              ...dialogue,
+              nodes: dialogue.nodes
+                .filter((n) => !removedNodeIds.has(n.id))
+                .map((node): DialogueNode => {
+                  if (node.kind === 'line' || node.kind === 'condition') {
+                    return {
+                      ...node,
+                      conditions: stripItemConditions(node.conditions) as typeof node.conditions,
+                    };
+                  }
+                  if (node.kind === 'choice') {
+                    return {
+                      ...node,
+                      options: node.options.map((o) => ({
+                        ...o,
+                        conditions: stripItemConditions(o.conditions) as typeof o.conditions,
+                      })),
+                    };
+                  }
+                  return node;
+                }),
+              edges: dialogue.edges.filter(
+                (e) => !removedNodeIds.has(e.source) && !removedNodeIds.has(e.target),
+              ),
+            };
+          }),
         });
         applyProject(set, get, next, { history: true });
         set({ itemEditorId: null });
@@ -1510,6 +1577,86 @@ export function createEditorStore(deps: EditorDeps) {
       },
 
       /* -------------------------------------------------------------- selection */
+
+      /* ------------------------------------------ dialogues (Phase 06) */
+
+      addDialogue() {
+        const project = get().project;
+        if (!project) return;
+        const dialogue = createDialogue(`Dialogue ${project.dialogues.length + 1}`);
+        const next = touchProject({ ...project, dialogues: [...project.dialogues, dialogue] });
+        applyProject(set, get, next, { history: true });
+        set({ dialogueEditorId: dialogue.id });
+        logger.info(`Created dialogue "${dialogue.name}"`, 'editor');
+      },
+
+      duplicateDialogue(dialogueId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.dialogues.find((d) => d.id === dialogueId);
+        if (!source) return;
+        const copy: Dialogue = {
+          ...structuredClone(source),
+          id: createId('dialogue'),
+          name: `${source.name} copy`.slice(0, 120),
+        };
+        const next = touchProject({ ...project, dialogues: [...project.dialogues, copy] });
+        applyProject(set, get, next, { history: true });
+        set({ dialogueEditorId: copy.id });
+        logger.info(`Duplicated dialogue "${source.name}"`, 'editor');
+      },
+
+      deleteDialogue(dialogueId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.dialogues.find((d) => d.id === dialogueId);
+        if (!source) return;
+        const next = touchProject({
+          ...project,
+          dialogues: project.dialogues.filter((d) => d.id !== dialogueId),
+          scenes: project.scenes.map((scene) => ({
+            ...scene,
+            hotspots: scene.hotspots.map((hotspot) => ({
+              ...hotspot,
+              interactions: hotspot.interactions.map((action) => ({
+                ...action,
+                responses: action.responses.filter(
+                  (r) => !(r.kind === 'dialog' && r.dialogId === dialogueId),
+                ),
+              })),
+            })),
+          })),
+        });
+        applyProject(set, get, next, { history: true });
+        set({ dialogueEditorId: null });
+        logger.info(
+          `Deleted dialogue "${source.name}" (hotspot dialog responses cleaned up)`,
+          'editor',
+        );
+      },
+
+      updateDialogue(dialogueId, dialogue) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          dialogues: project.dialogues.map((d) =>
+            d.id === dialogueId ? { ...dialogue, id: d.id } : d,
+          ),
+        });
+        applyProject(set, get, next, { history: true });
+      },
+
+      openDialogueEditor(dialogueId) {
+        set({ dialogueEditorId: dialogueId });
+      },
+
+      setProjectLocale(locale) {
+        const project = get().project;
+        if (!project || project.locale === locale) return;
+        const next = touchProject({ ...project, locale });
+        applyProject(set, get, next, { history: true });
+      },
 
       selectEntities(ids) {
         const project = get().project;

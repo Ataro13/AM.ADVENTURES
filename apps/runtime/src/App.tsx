@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { MemoryLogger } from '@am-adventure/core';
 import {
   Button,
+  DialoguePlayer,
   FolderOpenIcon,
   InventoryBar,
   PauseIcon,
@@ -13,7 +14,7 @@ import type { InventoryState } from '@am-adventure/inventory-system';
 import { createProject, getActiveSceneHelper, parseProjectJson } from './projectLoad.js';
 import type { Project } from '@am-adventure/project-system';
 import { PhaserRuntime } from '@am-adventure/renderer';
-import type { HoverInteractionInfo, RuntimeState } from '@am-adventure/renderer';
+import type { DialogueSnapshot, HoverInteractionInfo, RuntimeState } from '@am-adventure/renderer';
 
 const logger = new MemoryLogger();
 
@@ -33,6 +34,8 @@ export default function App() {
   ]);
   const [error, setError] = useState<string | null>(null);
   const [hoverInfo, setHoverInfo] = useState<HoverInteractionInfo | null>(null);
+  const [dialogueSnap, setDialogueSnap] = useState<DialogueSnapshot | null>(null);
+  const [locale, setLocale] = useState<string>(project.locale);
   // Phase 05: local mirror of the runtime inventory (the loaded document's
   // inventory seeds it; every runtime change flows back through this state).
   const [invView, setInvView] = useState<{
@@ -51,6 +54,7 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const runtimeRef = useRef<PhaserRuntime | null>(null);
   const projectRef = useRef(project);
+  const localeRef = useRef<string>(project.locale);
   projectRef.current = project;
 
   if (runtimeRef.current === null) {
@@ -67,6 +71,7 @@ export default function App() {
         setLogs((prev) => [...prev.slice(-49), `Error: ${err.message}`]);
       },
       onHoverInteraction: (info) => setHoverInfo(info),
+      onDialogueChange: (snapshot) => setDialogueSnap(snapshot),
       onInventoryChange: (state, change) => {
         invEntriesRef.current = state.entries;
         setInvView({
@@ -119,11 +124,21 @@ export default function App() {
       return;
     }
     void runtime
-      .mount(host, sceneRef.current, projectRef.current.characters, projectRef.current.scenes, {
-        items: projectRef.current.items,
-        combinations: projectRef.current.combinations,
-        initialState: { entries: invEntriesRef.current },
-      })
+      .mount(
+        host,
+        sceneRef.current,
+        projectRef.current.characters,
+        projectRef.current.scenes,
+        {
+          items: projectRef.current.items,
+          combinations: projectRef.current.combinations,
+          initialState: { entries: invEntriesRef.current },
+        },
+        {
+          dialogues: projectRef.current.dialogues,
+          locale: localeRef.current,
+        },
+      )
       .then(
         () => undefined,
         (cause: unknown) => {
@@ -156,6 +171,8 @@ export default function App() {
     }
     setError(null);
     setProject(parsed.value);
+    setLocale(parsed.value.locale);
+    localeRef.current = parsed.value.locale;
     invEntriesRef.current = parsed.value.inventory.entries;
     setInvView({
       entries: parsed.value.inventory.entries,
@@ -195,6 +212,29 @@ export default function App() {
           <Button onClick={() => fileInputRef.current?.click()}>
             <FolderOpenIcon width={14} height={14} /> Load project.json…
           </Button>
+          <label className="runtime-locale">
+            Dialogue language
+            <select
+              value={locale}
+              aria-label="Dialogue language"
+              onChange={(event) => {
+                setLocale(event.target.value);
+                localeRef.current = event.target.value;
+                runtimeRef.current?.setDialogueLocale(event.target.value);
+              }}
+            >
+              {Array.from(
+                new Set([
+                  project.locale,
+                  ...project.dialogues.flatMap((d) => d.localization.locales),
+                ]),
+              ).map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
+          </label>
           <span className={`runtime-badge runtime-badge--${runtimeState}`}>
             {runtimeState.toUpperCase()}
           </span>
@@ -210,6 +250,16 @@ export default function App() {
               title="Current interaction (right-click cycles verbs)"
             >
               {hoverInfo.label}
+            </div>
+          )}
+          {(isPlaying || isPaused) && dialogueSnap && (
+            <div className="runtime-dialogue">
+              <DialoguePlayer
+                line={dialogueSnap.line}
+                choices={dialogueSnap.choices}
+                onAdvance={() => runtimeRef.current?.advanceDialogue()}
+                onChoose={(optionId) => runtimeRef.current?.chooseDialogueOption(optionId)}
+              />
             </div>
           )}
           {(isPlaying || isPaused) && project.inventoryUi.visible && (

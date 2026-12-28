@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CharacterDefinitionSchema } from '@am-adventure/character-system';
+import { DialogueSchema } from '@am-adventure/dialogue-system';
 import {
   InventoryStateSchema,
   InventoryUiSettingsSchema,
@@ -59,6 +60,10 @@ export const ProjectSchema = z
       columns: 6,
       slotSize: 46,
     })),
+    /** Dialogue graphs (Phase 06). Additive + zod-defaulted; v3 unchanged. */
+    dialogues: z.array(DialogueSchema).max(256).default([]),
+    /** Active localization locale for dialogue text resolution (Phase 06). */
+    locale: z.string().trim().min(1).max(35).default('en'),
   })
   .superRefine((project, ctx) => {
     if (!project.scenes.some((scene) => scene.id === project.activeSceneId)) {
@@ -147,6 +152,71 @@ export const ProjectSchema = z
         });
       }
       sceneIds.add(scene.id);
+    }
+    const dialogueIds = new Set<string>();
+    for (const dialogue of project.dialogues) {
+      if (dialogueIds.has(dialogue.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `duplicate dialogue id "${dialogue.id}"`,
+          path: ['dialogues'],
+        });
+      }
+      dialogueIds.add(dialogue.id);
+      for (const node of dialogue.nodes) {
+        if (
+          (node.kind === 'line' || node.kind === 'play-animation') &&
+          node.characterId !== null &&
+          !characterIds.has(node.characterId)
+        ) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `dialogue "${dialogue.name}" references missing character "${node.characterId}"`,
+            path: ['dialogues'],
+          });
+        }
+        if (
+          (node.kind === 'give-item' || node.kind === 'remove-item') &&
+          !itemIds.has(node.itemId)
+        ) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `dialogue "${dialogue.name}" references missing item "${node.itemId}"`,
+            path: ['dialogues'],
+          });
+        }
+        if (node.kind === 'change-scene' && !sceneIds.has(node.sceneId)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `dialogue "${dialogue.name}" changes to missing scene "${node.sceneId}"`,
+            path: ['dialogues'],
+          });
+        }
+      }
+    }
+    for (const scene of project.scenes) {
+      for (const hotspot of scene.hotspots) {
+        for (const action of hotspot.interactions) {
+          for (const condition of action.conditions) {
+            if (condition.kind === 'has-item' && !itemIds.has(condition.itemId)) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: `action "${action.id}" requires missing item "${condition.itemId}"`,
+                path: ['scenes'],
+              });
+            }
+          }
+          for (const response of action.responses) {
+            if (response.kind === 'dialog' && !dialogueIds.has(response.dialogId)) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: `action "${action.id}" references missing dialogue "${response.dialogId}"`,
+                path: ['scenes'],
+              });
+            }
+          }
+        }
+      }
     }
   });
 

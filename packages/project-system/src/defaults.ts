@@ -5,6 +5,14 @@ import {
   createSpriteSheet,
   createTransition,
 } from '@am-adventure/character-system';
+import {
+  createDialogue,
+  createDialogueEdge,
+  createDialogueNode,
+  withDialogueLocale,
+  withDialogueText,
+  type Dialogue,
+} from '@am-adventure/dialogue-system';
 import type { CharacterDefinition } from '@am-adventure/character-system';
 import {
   createCondition,
@@ -454,13 +462,142 @@ export function createProject(
     { width: 110, height: 125 },
     { name: 'Bram', priority: 18 },
   );
+  // Phase 06 demo dialogue: Bram at the workshop — 7 lines, 3 player
+  // choices (one hidden until the Rope is carried) and an item-gated
+  // condition branch (Grappling Hook). English + French texts included.
+  const bramDialogue = ((): Dialogue => {
+    let dialogue = createDialogue('Bram at the Workshop');
+    const start = dialogue.nodes[0]!;
+    const line = (
+      characterId: string,
+      key: string,
+      en: string,
+      fr: string,
+      x: number,
+      y: number,
+      emotion = '',
+    ) => {
+      const node = createDialogueNode('line', { x, y });
+      if (node.kind !== 'line') throw new Error('line node expected');
+      node.characterId = characterId;
+      node.textKey = key;
+      node.emotion = emotion;
+      dialogue = withDialogueText(dialogue, 'en', key, en);
+      dialogue = withDialogueLocale(dialogue, 'fr');
+      dialogue = withDialogueText(dialogue, 'fr', key, fr);
+      return node;
+    };
+    const l1 = line(
+      bram.id,
+      'dbram_1',
+      'Well met, Mira. Mind the table — tools everywhere.',
+      'Bonjour, Mira. Attention à la table — des outils partout.',
+      260,
+      0,
+      'stern',
+    );
+    const l2 = line(
+      mira.id,
+      'dbram_2',
+      "I'm looking for a way up to that window, Bram.",
+      "Je cherche un moyen d'atteindre cette fenêtre, Bram.",
+      520,
+      0,
+    );
+    const choice = createDialogueNode('choice', { x: 780, y: 0 });
+    if (choice.kind !== 'choice') throw new Error('choice node expected');
+    const optAdvice = 'opt_advice';
+    const optDoor = 'opt_door';
+    const optRope = 'opt_rope';
+    choice.options = [
+      { id: optAdvice, textKey: 'dopt_advice', conditions: [], hidden: false, once: false },
+      { id: optDoor, textKey: 'dopt_door', conditions: [], hidden: false, once: false },
+      {
+        id: optRope,
+        textKey: 'dopt_rope',
+        conditions: [{ kind: 'has-item', itemId: ropeItem.id, quantity: 1 }],
+        hidden: true,
+        once: false,
+      },
+    ];
+    dialogue = withDialogueText(dialogue, 'en', 'dopt_advice', 'Any advice?');
+    dialogue = withDialogueText(dialogue, 'fr', 'dopt_advice', 'Un conseil ?');
+    dialogue = withDialogueText(dialogue, 'en', 'dopt_door', 'Tell me about the street door.');
+    dialogue = withDialogueText(dialogue, 'fr', 'dopt_door', 'Parle-moi de la porte sur la rue.');
+    dialogue = withDialogueText(dialogue, 'en', 'dopt_rope', 'Show the rope');
+    dialogue = withDialogueText(dialogue, 'fr', 'dopt_rope', 'Montrer la corde');
+
+    const cond = createDialogueNode('condition', { x: 1300, y: -160 });
+    if (cond.kind !== 'condition') throw new Error('condition node expected');
+    cond.conditions = [{ kind: 'has-item', itemId: grapplingItem.id, quantity: 1 }];
+
+    const lAdvice = line(
+      bram.id,
+      'dbram_advice',
+      "There's rope on the table and an iron hook by the door. Knot them together — climbing gear.",
+      'Il y a une corde sur la table et un crochet en fer près de la porte. Noue-les ensemble — de quoi grimper.',
+      1040,
+      -160,
+    );
+    const lDoor = line(
+      bram.id,
+      'dbram_door',
+      'It sticks in wet weather. A good shove usually does it.',
+      'Elle coince par temps humide. Une bonne poussée suffit en général.',
+      1040,
+      140,
+    );
+    const lRope = line(
+      bram.id,
+      'dbram_rope',
+      'Hemp rope, well kept. Smells faintly of tar and work.',
+      'Corde de chanvre, bien entretenue. Elle sent légèrement le goudron et le travail.',
+      1040,
+      320,
+      'amused',
+    );
+    const lYes = line(
+      bram.id,
+      'dbram_yes',
+      'That knot looks firm enough. The window ledge will hold.',
+      'Ce nœud semble assez solide. Le rebord de la fenêtre tiendra.',
+      1560,
+      -260,
+    );
+    const lNo = line(
+      bram.id,
+      'dbram_no',
+      "Bring me the finished grappling hook once you've tied it.",
+      "Apporte-moi le grappin terminé quand tu l'auras noué.",
+      1560,
+      -60,
+    );
+    const end = createDialogueNode('end', { x: 1820, y: 120 });
+
+    return {
+      ...dialogue,
+      nodes: [start, l1, l2, choice, lAdvice, lDoor, lRope, cond, lYes, lNo, end],
+      edges: [
+        createDialogueEdge(start.id, l1.id),
+        createDialogueEdge(l1.id, l2.id),
+        createDialogueEdge(l2.id, choice.id),
+        createDialogueEdge(choice.id, lAdvice.id, optAdvice),
+        createDialogueEdge(choice.id, lDoor.id, optDoor),
+        createDialogueEdge(choice.id, lRope.id, optRope),
+        createDialogueEdge(lAdvice.id, cond.id),
+        createDialogueEdge(cond.id, lYes.id, 'true'),
+        createDialogueEdge(cond.id, lNo.id, 'false'),
+        createDialogueEdge(lDoor.id, end.id),
+        createDialogueEdge(lRope.id, end.id),
+        createDialogueEdge(lYes.id, end.id),
+        createDialogueEdge(lNo.id, end.id),
+      ],
+    };
+  })();
   const bramTalk = createInteractionAction('talk-to', {
     responses: [
       createResponse('animation', { target: 'target', clipKind: 'talk' }),
-      createSayResponse('Mind the mechanism, traveler. It bites if you hurry.', 'target'),
-      createSayResponse("I'll take it slow, keeper."),
-      createResponse('sound', { name: 'talk' }),
-      createResponse('event', { name: 'talked-to-bram' }),
+      createResponse('dialog', { dialogId: bramDialogue.id }),
     ],
   });
   const bramLook = createInteractionAction('look-at', {
@@ -590,6 +727,8 @@ export function createProject(
       street,
     ],
     characters: [mira, bram],
+    dialogues: [bramDialogue],
+    locale: 'en',
     items: [ropeItem, hookItem, grapplingItem],
     combinations: [grapplingRecipe],
     inventory: createInventoryState(),

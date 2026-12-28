@@ -240,3 +240,20 @@ describe('phase 05: item actions + inventory responses', () => {
     );
   });
 });
+
+describe('has-item condition (Phase 06)', () => {
+  const rope = { kind: 'has-item', itemId: 'item_rope', quantity: 1 } as const;
+
+  it('evaluates against context item counts', () => {
+    expect(evaluateCondition(rope, { states: {}, flags: {} })).toBe(false);
+    expect(evaluateCondition(rope, { states: {}, flags: {}, itemCounts: { item_rope: 1 } })).toBe(
+      true,
+    );
+    expect(
+      evaluateCondition(
+        { kind: 'has-item', itemId: 'item_rope', quantity: 2 },
+        { states: {}, flags: {}, itemCounts: { item_rope: 1 } },
+      ),
+    ).toBe(false);
+  });
+});

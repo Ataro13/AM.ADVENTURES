@@ -21,6 +21,8 @@ export function evaluateCondition(
       return (context.states[condition.targetId] ?? '') !== condition.state;
     case 'flag':
       return (context.flags[condition.flag] ?? false) === condition.value;
+    case 'has-item':
+      return (context.itemCounts?.[condition.itemId] ?? 0) >= condition.quantity;
   }
 }
 

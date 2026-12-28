@@ -15,6 +15,7 @@ export default defineConfig({
       { find: /^@am-adventure\/character-system$/, replacement: pkg('character-system') },
       { find: /^@am-adventure\/interaction-system$/, replacement: pkg('interaction-system') },
       { find: /^@am-adventure\/inventory-system$/, replacement: pkg('inventory-system') },
+      { find: /^@am-adventure\/dialogue-system$/, replacement: pkg('dialogue-system') },
       { find: /^@am-adventure\/project-system$/, replacement: pkg('project-system') },
       { find: /^@am-adventure\/renderer$/, replacement: pkg('renderer') },
       { find: /^@am-adventure\/ui-components$/, replacement: pkg('ui-components') },

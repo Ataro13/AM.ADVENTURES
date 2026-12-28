@@ -20,6 +20,7 @@ import { ProjectSettingsDialog } from './components/ProjectSettingsDialog.js';
 import { CharacterEditor } from './components/CharacterEditor.js';
 import { ItemEditor } from './components/ItemEditor.js';
 import { CombinationEditor } from './components/CombinationEditor.js';
+import { DialogueEditor } from './components/DialogueEditor.js';
 import { Dialog } from './components/Dialog.js';
 import type { RecentProject } from '@am-adventure/project-system';
 
@@ -54,6 +55,7 @@ export default function App() {
   const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
   const characterEditorId = useEditorStore((s) => s.characterEditorId);
   const itemEditorId = useEditorStore((s) => s.itemEditorId);
+  const dialogueEditorId = useEditorStore((s) => s.dialogueEditorId);
   const combinationEditorId = useEditorStore((s) => s.combinationEditorId);
 
   const [dialog, setDialog] = useState<DialogKind>(null);
@@ -555,6 +557,12 @@ export default function App() {
         <CombinationEditor
           combinationId={combinationEditorId}
           onClose={() => useEditorStore.getState().openCombinationEditor(null)}
+        />
+      )}
+      {dialogueEditorId && project.dialogues.some((d) => d.id === dialogueEditorId) && (
+        <DialogueEditor
+          dialogueId={dialogueEditorId}
+          onClose={() => useEditorStore.getState().openDialogueEditor(null)}
         />
       )}
       {dialog === 'about' && (
