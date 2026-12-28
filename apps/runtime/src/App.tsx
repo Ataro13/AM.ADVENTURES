@@ -4,7 +4,7 @@ import { Button, FolderOpenIcon, PauseIcon, PlayIcon, StopIcon } from '@am-adven
 import { createProject, getActiveSceneHelper, parseProjectJson } from './projectLoad.js';
 import type { Project } from '@am-adventure/project-system';
 import { PhaserRuntime } from '@am-adventure/renderer';
-import type { RuntimeState } from '@am-adventure/renderer';
+import type { HoverInteractionInfo, RuntimeState } from '@am-adventure/renderer';
 
 const logger = new MemoryLogger();
 
@@ -23,6 +23,7 @@ export default function App() {
     'Runtime ready. Press Play to start the demo scene.',
   ]);
   const [error, setError] = useState<string | null>(null);
+  const [hoverInfo, setHoverInfo] = useState<HoverInteractionInfo | null>(null);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -43,6 +44,9 @@ export default function App() {
         setError(err.message);
         setLogs((prev) => [...prev.slice(-49), `Error: ${err.message}`]);
       },
+      onHoverInteraction: (info) => setHoverInfo(info),
+      // goto-scene responses switch scenes inside the runtime via its
+      // scene registry (see PhaserRuntime.mount/setScene allScenes).
     });
   }
 
@@ -54,7 +58,7 @@ export default function App() {
   useEffect(() => {
     const runtime = runtimeRef.current;
     if (runtime?.isMounted) {
-      runtime.setScene(sceneRef.current, projectRef.current.characters);
+      runtime.setScene(sceneRef.current, projectRef.current.characters, projectRef.current.scenes);
     }
   }, [project]);
 
@@ -76,12 +80,14 @@ export default function App() {
       runtime.play();
       return;
     }
-    void runtime.mount(host, sceneRef.current, projectRef.current.characters).then(
-      () => undefined,
-      (cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : String(cause));
-      },
-    );
+    void runtime
+      .mount(host, sceneRef.current, projectRef.current.characters, projectRef.current.scenes)
+      .then(
+        () => undefined,
+        (cause: unknown) => {
+          setError(cause instanceof Error ? cause.message : String(cause));
+        },
+      );
   }, []);
 
   const handlePause = useCallback(() => {
@@ -150,6 +156,14 @@ export default function App() {
       <div className="runtime-main">
         <div className="runtime-stage">
           <div ref={hostRef} className="runtime-host" />
+          {isPlaying && hoverInfo && (
+            <div
+              className="runtime-hover-chip"
+              title="Current interaction (right-click cycles verbs)"
+            >
+              {hoverInfo.label}
+            </div>
+          )}
           {!isPlaying && !isPaused && (
             <div className="runtime-placeholder">
               <h1>{project.name}</h1>

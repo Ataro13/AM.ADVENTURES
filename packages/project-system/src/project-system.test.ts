@@ -11,11 +11,11 @@ describe('createProject (Phase 02 demo room)', () => {
     const project = createProject('Lost Mechanism');
     expect(ProjectSchema.parse(project)).toEqual(project);
     expect(project.formatVersion).toBe(3);
-    expect(project.scenes).toHaveLength(1);
+    expect(project.scenes).toHaveLength(2); // Main Scene + Street (Phase 04)
     expect(project.activeSceneId).toBe(project.scenes[0]?.id);
   });
 
-  it('demo room has a background image, 3 layers in use, 5 objects, 3 hotspots, 1 walkable area', () => {
+  it('demo room has a background image, layers in use, 6 objects, 5 hotspots, 1 walkable area', () => {
     const project = createProject('Demo');
     const scene = project.scenes[0]!;
 
@@ -27,17 +27,25 @@ describe('createProject (Phase 02 demo room)', () => {
 
     const usedLayerIds = new Set(scene.entities.map((e) => e.layerId));
     expect(usedLayerIds.size).toBeGreaterThanOrEqual(3);
-    expect(scene.entities).toHaveLength(5);
+    expect(scene.entities).toHaveLength(6); // + Window (Phase 04)
 
-    expect(scene.hotspots.map((h) => h.shape).sort()).toEqual(['circle', 'polygon', 'rectangle']);
+    expect(scene.hotspots.map((h) => h.shape).sort()).toEqual([
+      'circle',
+      'polygon',
+      'rectangle',
+      'rectangle',
+      'rectangle',
+    ]);
     for (const hotspot of scene.hotspots) {
-      expect(hotspot.linkedEntityId).not.toBeNull();
-      expect(scene.entities.some((e) => e.id === hotspot.linkedEntityId)).toBe(true);
+      if (hotspot.linkedEntityId !== null) {
+        expect(scene.entities.some((e) => e.id === hotspot.linkedEntityId)).toBe(true);
+      }
     }
 
-    // Phase 03: demo character "Mira" with a real sprite sheet, placed as player.
-    expect(project.characters).toHaveLength(1);
-    const mira = project.characters[0]!;
+    // Phase 03/04: demo characters "Mira" (player) and "Bram" (NPC) with
+    // real sprite sheets, both placed in the demo room.
+    expect(project.characters).toHaveLength(2);
+    const mira = project.characters.find((c) => c.name === 'Mira')!;
     expect(mira.name).toBe('Mira');
     expect(mira.spriteSheet?.image?.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
     expect(mira.spriteSheet?.frameWidth).toBe(48);
@@ -45,15 +53,59 @@ describe('createProject (Phase 02 demo room)', () => {
     expect(mira.animations.map((a) => a.kind).sort()).toEqual(['idle', 'interact', 'talk', 'walk']);
     const walk = mira.animations.find((a) => a.kind === 'walk')!;
     expect(walk.frameIndices.length).toBeGreaterThan(1);
-    expect(scene.characters).toHaveLength(1);
-    expect(scene.characters[0]?.characterId).toBe(mira.id);
-    expect(scene.characters[0]?.isPlayer).toBe(true);
+    expect(scene.characters).toHaveLength(2);
+    const miraPlacement = scene.characters.find((c) => c.characterId === mira.id)!;
+    expect(miraPlacement.isPlayer).toBe(true);
+    const bram = project.characters.find((c) => c.name === 'Bram')!;
+    const bramPlacement = scene.characters.find((c) => c.characterId === bram.id)!;
+    expect(bramPlacement.isPlayer).toBe(false);
 
     expect(scene.walkAreas).toHaveLength(1);
     const area = scene.walkAreas[0]!;
     expect(area.obstacles).toHaveLength(1);
     expect(area.entryPoint).not.toBeNull();
     expect(area.exitPoint).not.toBeNull();
+
+    // Phase 04: door / window / NPC interaction set.
+    const street = project.scenes.find((sc) => sc.name === 'Street')!;
+    expect(street).toBeDefined();
+
+    const door = scene.hotspots.find((h) => h.name === 'Door')!;
+    expect(door.state).toBe('closed');
+    expect(door.wrongActionLine).toContain('nothing to say');
+    const doorDefault = door.interactions.find((a) => a.id === door.defaultActionId)!;
+    expect(doorDefault.verb).toBe('open');
+    expect(door.interactions.map((a) => a.verb)).toEqual(
+      expect.arrayContaining(['open', 'use', 'close', 'look-at']),
+    );
+    const goThrough = door.interactions.find((a) => a.verb === 'use')!;
+    const goto = goThrough.responses.find((r) => r.kind === 'goto-scene');
+    expect(goto).toMatchObject({ kind: 'goto-scene', sceneId: street.id });
+    const openAction = door.interactions.find((a) => a.verb === 'open')!;
+    expect(openAction.responses.some((r) => r.kind === 'set-state' && r.state === 'open')).toBe(
+      true,
+    );
+
+    const windowHotspot = scene.hotspots.find((h) => h.name === 'Window')!;
+    const windowDefault = windowHotspot.interactions.find(
+      (a) => a.id === windowHotspot.defaultActionId,
+    )!;
+    expect(windowDefault.verb).toBe('examine');
+
+    const bramHotspot = scene.hotspots.find((h) => h.name === 'Bram')!;
+    const bramDefault = bramHotspot.interactions.find((a) => a.id === bramHotspot.defaultActionId)!;
+    expect(bramDefault.verb).toBe('talk-to');
+    expect(bramDefault.responses.some((r) => r.kind === 'say' && r.speaker === 'target')).toBe(
+      true,
+    );
+
+    // The Street door leads back to the main scene.
+    const backDoor = street.hotspots.find((h) => h.name === 'Workshop door')!;
+    const backUse = backDoor.interactions.find((a) => a.id === backDoor.defaultActionId)!;
+    expect(backUse.verb).toBe('use');
+    expect(backUse.responses.some((r) => r.kind === 'goto-scene' && r.sceneId === scene.id)).toBe(
+      true,
+    );
   });
 });
 

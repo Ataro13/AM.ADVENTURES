@@ -12,6 +12,7 @@ import type {
 import { clipForKind } from '@am-adventure/character-system';
 import { editorLogger, getSelectionKind, useEditorStore } from '../store/editorStore.js';
 import { readImageFile } from '../lib/imageImport.js';
+import { HotspotInteractions } from './HotspotInteractions.js';
 
 interface InspectorProps {
   project: Project;
@@ -350,6 +351,16 @@ export function Inspector({ project, scene }: InspectorProps) {
               ))}
             </select>
           </label>
+
+          <HotspotInteractions
+            hotspot={hotspot}
+            targets={[
+              ...scene.hotspots.map((h) => ({ id: h.id, label: `hotspot: ${h.name}` })),
+              ...scene.entities.map((e) => ({ id: e.id, label: `object: ${e.name}` })),
+            ]}
+            scenes={project.scenes.map((sc) => ({ id: sc.id, name: sc.name }))}
+            onChange={patchHotspot}
+          />
           <div className="inspector__actions">
             <Button small onClick={() => state.duplicateHotspot(hotspot.id)}>
               <CopyIcon width={13} height={13} /> Duplicate
@@ -857,6 +868,15 @@ export function Inspector({ project, scene }: InspectorProps) {
           </label>
           <ReadonlyField label="ID" value={entity.id} />
           <ReadonlyField label="Kind" value={entity.kind} />
+          <label className="field">
+            <span>State (initial)</span>
+            <input
+              type="text"
+              value={entity.state}
+              placeholder="e.g. open, hidden, broken"
+              onChange={(event) => state.updateEntity(entity.id, { state: event.target.value })}
+            />
+          </label>
           <label className="field">
             <span>Layer</span>
             <select

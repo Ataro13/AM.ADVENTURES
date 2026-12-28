@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@am-adventure/core": "workspace:*",
+    "@am-adventure/interaction-system": "workspace:*",
     "zod": "^3.23.8"
   },
   "devDependencies": {

@@ -11,17 +11,42 @@ import {
 } from '@am-adventure/character-system';
 import type { CharacterMovement } from '@am-adventure/character-system';
 import type { CharacterDefinition } from '@am-adventure/character-system';
+import {
+  INTERACTION_VERBS,
+  actionHoverLabel,
+  animationKindForVerb,
+  cursorKindForVerb,
+  genericUnavailableLine,
+  genericWrongLine,
+  initialVerb,
+  nextVerb,
+  resolveAction,
+} from '@am-adventure/interaction-system';
+import type {
+  InteractionAction,
+  InteractionContext,
+  InteractionResponse,
+  InteractionVerb,
+} from '@am-adventure/interaction-system';
 import { polygonCentroid } from '@am-adventure/scene-system';
-import type { Scene, Vec2 } from '@am-adventure/scene-system';
+import type { PlacedCharacter, Scene, Vec2 } from '@am-adventure/scene-system';
 import type Phaser from 'phaser';
 import {
   backgroundTextureKey,
   hexToNumber,
   hotspotAnchor,
   hotspotAt,
+  interactionPoint,
   toRenderModel,
 } from './types.js';
-import type { RenderCharacterModel, RenderModel, RuntimeCallbacks, RuntimeState } from './types.js';
+import type {
+  HoverInteractionInfo,
+  RenderCharacterModel,
+  RenderHotspotModel,
+  RenderModel,
+  RuntimeCallbacks,
+  RuntimeState,
+} from './types.js';
 
 const SCENE_KEY = 'am-runtime';
 const DEPTH_WALK = 800;
@@ -44,6 +69,17 @@ interface CharacterRuntime {
   faceTarget: Vec2 | null;
   arrivedHotspot: boolean;
   usingPlaceholder: boolean;
+  /** Phase 04: interaction waiting for arrival, if any. */
+  pendingAction: { action: InteractionAction; hotspot: RenderHotspotModel } | null;
+  /** Phase 04: speech bubble + its hide timestamp (scene time ms). */
+  bubble: Phaser.GameObjects.Text | null;
+  bubbleUntil: number;
+}
+
+interface ResponseRun {
+  steps: readonly InteractionResponse[];
+  index: number;
+  hotspot: RenderHotspotModel;
 }
 
 /**
@@ -78,6 +114,14 @@ export class PhaserRuntime {
       ) => { x: number; y: number; moving: boolean; animationId: string | null } | null)
     | null = null;
   private currentState: RuntimeState = 'idle';
+  /** Phase 04: entry point requested by a goto-scene response. */
+  private pendingEntryPoint: Vec2 | null = null;
+  /** Original player placement, reused to spawn the player in scenes
+   * where it has no explicit placement (scene transitions). */
+  private playerPlacement: PlacedCharacter | null = null;
+  private lastSceneId: string | null = null;
+  /** All scenes known to the runtime, for goto-scene responses (Phase 04). */
+  private scenesRegistry: Scene[] = [];
   private readonly callbacks: RuntimeCallbacks;
 
   constructor(callbacks: RuntimeCallbacks = {}) {
@@ -122,8 +166,10 @@ export class PhaserRuntime {
     container: HTMLElement,
     scene: Scene,
     characters: readonly CharacterDefinition[] = [],
+    allScenes?: readonly Scene[],
   ): Promise<void> {
     this.charactersRef.current = characters;
+    this.scenesRegistry = allScenes ? [...allScenes] : [scene];
     if (this.game) {
       this.setScene(scene, characters);
       this.play();
@@ -140,6 +186,8 @@ export class PhaserRuntime {
       throw error;
     }
 
+    this.playerPlacement = scene.characters.find((c) => c.isPlayer) ?? null;
+    this.lastSceneId = scene.id;
     const modelRef = { current: toRenderModel(scene, characters) };
     const sceneRef = { current: scene };
     this.modelRef = modelRef;
@@ -147,6 +195,20 @@ export class PhaserRuntime {
     let sceneInstance: Phaser.Scene | null = null;
     const loadingTextures = new Set<string>();
     const charRuntimes = new Map<string, CharacterRuntime>();
+    // Phase 04 interaction session state (persists across scene switches
+    // within one play session; recreated on every fresh mount).
+    const interactionStates = new Map<string, string>();
+    const interactionFlags: Record<string, boolean> = {};
+    const verbMemory = new Map<string, { verb: InteractionVerb; manual: boolean }>();
+    const entityObjects = new Map<string, Phaser.GameObjects.GameObject[]>();
+    const cursorCssByKind = new Map<string, string>();
+    let hoverHotspotId: string | null = null;
+    let hoverVerb: InteractionVerb | null = null;
+    let lastPointer: Vec2 | null = null;
+    let hoverLabel: Phaser.GameObjects.Text | null = null;
+    let hoverGraphics: Phaser.GameObjects.Graphics | null = null;
+    let canvasEl: HTMLCanvasElement | null = null;
+    let activeRun: ResponseRun | null = null;
     let debugNav = false;
     let debugGraphics: Phaser.GameObjects.Graphics | null = null;
 
@@ -253,6 +315,386 @@ export class PhaserRuntime {
       }
     };
 
+    /* ------------------------------------------------- Phase 04: interactions */
+
+    const interactionContext = (): InteractionContext => ({
+      states: Object.fromEntries(interactionStates),
+      flags: interactionFlags,
+    });
+
+    const playerRuntime = (): CharacterRuntime | null => {
+      const runtimes = [...charRuntimes.values()];
+      return runtimes.find((r) => r.model.isPlayer) ?? runtimes[0] ?? null;
+    };
+
+    const clipByKind = (rt: CharacterRuntime, kind: string | null | undefined) =>
+      kind ? (rt.model.animations.find((a) => a.kind === kind) ?? null) : null;
+
+    const clipDurationMs = (rt: CharacterRuntime, clipId: string | null): number => {
+      const clip = rt.model.animations.find((a) => a.id === clipId);
+      if (!clip || clip.frameRate <= 0) return 450;
+      return Math.min(2000, Math.max(350, (clip.frames.length / clip.frameRate) * 1000));
+    };
+
+    /** Plays a clip by animation kind; falls back to the interact trigger. */
+    const playClipByKind = (rt: CharacterRuntime, kind: string): string | null => {
+      const byKind = clipByKind(rt, kind);
+      if (byKind) {
+        playClip(rt, byKind.id);
+        return byKind.id;
+      }
+      const fallback = resolveClip(rt, 'interact');
+      if (fallback) {
+        playClip(rt, fallback);
+        return fallback;
+      }
+      return null;
+    };
+
+    const resolveSpeaker = (
+      speaker: 'player' | 'target',
+      hotspot: RenderHotspotModel,
+    ): CharacterRuntime | null => {
+      if (speaker === 'target') {
+        // The player usually stands on the hotspot boundary after walking
+        // to it, so prefer an NPC inside the hotspot; fall back to the
+        // character nearest the hotspot center.
+        const inside = [...charRuntimes.values()].filter((rt) =>
+          hotspotAt([hotspot], rt.movement.position),
+        );
+        const npc = inside.find((rt) => !rt.model.isPlayer);
+        if (npc) return npc;
+        if (inside.length > 0) return inside[0]!;
+        const center = hotspotAnchor(hotspot);
+        let best: CharacterRuntime | null = null;
+        let bestDist = Infinity;
+        for (const rt of charRuntimes.values()) {
+          const d = Math.hypot(
+            rt.movement.position.x - center.x,
+            rt.movement.position.y - center.y,
+          );
+          if (d < bestDist) {
+            bestDist = d;
+            best = rt;
+          }
+        }
+        if (best && !best.model.isPlayer) return best;
+      }
+      return playerRuntime();
+    };
+
+    const showBubble = (
+      phaserScene: Phaser.Scene,
+      rt: CharacterRuntime,
+      text: string,
+      time: number,
+    ): void => {
+      if (!rt.bubble) {
+        rt.bubble = phaserScene.add
+          .text(0, 0, '', {
+            fontFamily: 'Inter, system-ui, sans-serif',
+            fontSize: '15px',
+            color: '#f5f5f5',
+            backgroundColor: 'rgba(11, 11, 13, 0.9)',
+            padding: { x: 10, y: 6 },
+            wordWrap: { width: 280 },
+            align: 'center',
+          })
+          .setOrigin(0.5, 1)
+          .setDepth(DEPTH_DEBUG + 500);
+      }
+      rt.bubble.setText(text);
+      rt.bubble.setVisible(true);
+      rt.bubbleUntil = time + Math.min(5500, Math.max(1500, 1300 + text.length * 45));
+    };
+
+    /** Speaks a line immediately (bubble + console log). */
+    const sayLine = (
+      speaker: 'player' | 'target',
+      hotspot: RenderHotspotModel,
+      text: string,
+    ): void => {
+      const phaserScene = sceneInstance;
+      const rt = resolveSpeaker(speaker, hotspot);
+      if (!rt || !phaserScene) return;
+      showBubble(phaserScene, rt, text, phaserScene.time.now);
+      this.log('info', `Character "${rt.model.name}" says: "${text}"`);
+    };
+
+    const faceToward = (rt: CharacterRuntime, point: Vec2): void => {
+      rt.movement = { ...rt.movement, direction: resolveFacing(rt.movement.position, point) };
+    };
+
+    /** Instant reaction (wrong/unavailable verb): face target, animate, speak. */
+    const reactInPlace = (
+      rt: CharacterRuntime,
+      hotspot: RenderHotspotModel,
+      verb: InteractionVerb,
+      line: string,
+    ): void => {
+      faceToward(rt, hotspotAnchor(hotspot));
+      const clipId = playClipByKind(rt, animationKindForVerb(verb));
+      const phaserScene = sceneInstance;
+      if (clipId && phaserScene) {
+        phaserScene.time.delayedCall(clipDurationMs(rt, clipId), () => {
+          const stopClip = resolveClip(rt, 'stop');
+          if (stopClip) {
+            playClip(rt, stopClip);
+          }
+        });
+      }
+      sayLine('player', hotspot, line);
+    };
+
+    const applyStateToEntity = (targetId: string): void => {
+      const objects = entityObjects.get(targetId);
+      if (!objects) return;
+      const hidden = interactionStates.get(targetId) === 'hidden';
+      for (const obj of objects) {
+        (obj as Phaser.GameObjects.Components.Visible & Phaser.GameObjects.GameObject).setVisible(
+          !hidden,
+        );
+      }
+    };
+
+    const finishRun = (run: ResponseRun): void => {
+      activeRun = null;
+      verbMemory.delete(run.hotspot.id);
+      const player = playerRuntime();
+      if (player) {
+        const stopClip = resolveClip(player, 'stop');
+        if (stopClip && player.currentAnimId !== stopClip) {
+          playClip(player, stopClip);
+        }
+      }
+    };
+
+    /** Executes response steps; `say`/`animation` steps continue async. */
+    const stepResponses = (): void => {
+      const run = activeRun;
+      const phaserScene = sceneInstance;
+      if (!run || !phaserScene) return;
+      while (run.index < run.steps.length) {
+        const resp = run.steps[run.index++]!;
+        switch (resp.kind) {
+          case 'say': {
+            sayLine(resp.speaker, run.hotspot, resp.text);
+            const info = resolveSpeaker(resp.speaker, run.hotspot);
+            const delay = info ? Math.max(200, info.bubbleUntil - phaserScene.time.now) : 1500;
+            phaserScene.time.delayedCall(delay, () => stepResponses());
+            return;
+          }
+          case 'set-state': {
+            interactionStates.set(resp.targetId, resp.state);
+            applyStateToEntity(resp.targetId);
+            this.log('info', `State of "${resp.targetId}" changed to "${resp.state}"`);
+            break;
+          }
+          case 'set-flag': {
+            interactionFlags[resp.flag] = resp.value;
+            this.log('info', `Flag "${resp.flag}" set to ${resp.value}`);
+            break;
+          }
+          case 'animation': {
+            const target = resolveSpeaker(resp.target, run.hotspot);
+            if (!target) break;
+            const clipId =
+              resp.clipId ??
+              clipByKind(target, resp.clipKind)?.id ??
+              resolveClip(target, 'interact');
+            if (clipId) {
+              playClip(target, clipId);
+              this.log(
+                'info',
+                `Character "${target.model.name}" plays animation "${resp.clipKind ?? clipId}"`,
+              );
+              phaserScene.time.delayedCall(clipDurationMs(target, clipId), () => stepResponses());
+              return;
+            }
+            break;
+          }
+          case 'sound': {
+            this.log('info', `Sound: "${resp.name}"`);
+            this.callbacks.onSound?.(resp.name);
+            break;
+          }
+          case 'dialog': {
+            this.log('info', `Dialog requested: "${resp.dialogId}"`);
+            this.callbacks.onDialogRequest?.(resp.dialogId);
+            break;
+          }
+          case 'event': {
+            this.log(
+              'info',
+              `Event "${resp.name}"${resp.payload ? ` (${resp.payload})` : ''} fired`,
+            );
+            this.callbacks.onGameEvent?.(resp.name, resp.payload);
+            break;
+          }
+          case 'goto-scene': {
+            const targetScene = this.scenesRegistry.find((sc) => sc.id === resp.sceneId);
+            this.log(
+              'info',
+              `Entering scene "${targetScene?.name ?? resp.sceneId}" (transition requested)`,
+            );
+            this.pendingEntryPoint = resp.entryPoint;
+            activeRun = null;
+            if (targetScene) {
+              this.setScene(targetScene, this.charactersRef.current);
+            }
+            this.callbacks.onSceneTransition?.(resp.sceneId);
+            return;
+          }
+        }
+      }
+      finishRun(run);
+    };
+
+    const runResponses = (action: InteractionAction, hotspot: RenderHotspotModel): void => {
+      activeRun = { steps: action.responses, index: 0, hotspot };
+      stepResponses();
+    };
+
+    /** Verb shown for a hotspot (manual cycle wins over smart default). */
+    const currentVerbFor = (hotspot: RenderHotspotModel): InteractionVerb => {
+      const mem = verbMemory.get(hotspot.id);
+      if (mem) return mem.verb;
+      return (
+        initialVerb(hotspot.interactions, interactionContext(), hotspot.defaultActionId) ?? 'use'
+      );
+    };
+
+    const drawHotspotHighlight = (hotspot: RenderHotspotModel | null): void => {
+      if (!hoverGraphics) return;
+      hoverGraphics.clear();
+      if (!hotspot) return;
+      hoverGraphics.lineStyle(3, 0xffd400, 1);
+      hoverGraphics.fillStyle(0xffd400, 0.1);
+      if (hotspot.shape === 'rectangle') {
+        hoverGraphics.fillRect(
+          hotspot.centerX - hotspot.width / 2,
+          hotspot.centerY - hotspot.height / 2,
+          hotspot.width,
+          hotspot.height,
+        );
+        hoverGraphics.strokeRect(
+          hotspot.centerX - hotspot.width / 2,
+          hotspot.centerY - hotspot.height / 2,
+          hotspot.width,
+          hotspot.height,
+        );
+      } else if (hotspot.shape === 'circle') {
+        hoverGraphics.fillCircle(hotspot.centerX, hotspot.centerY, hotspot.radius);
+        hoverGraphics.strokeCircle(hotspot.centerX, hotspot.centerY, hotspot.radius);
+      } else if (hotspot.points.length > 0) {
+        hoverGraphics.fillPoints(hotspot.points, true);
+        hoverGraphics.strokePoints(hotspot.points, true);
+      }
+    };
+
+    const CURSOR_STYLE: Record<string, { color: string; letter: string; dark?: boolean }> = {
+      look: { color: '#ffd400', letter: 'L', dark: true },
+      talk: { color: '#35c982', letter: 'T', dark: true },
+      use: { color: '#f5f5f5', letter: 'U', dark: true },
+      'pick-up': { color: '#ff8a3d', letter: 'P', dark: true },
+      open: { color: '#4ade80', letter: 'O', dark: true },
+      close: { color: '#f05252', letter: 'C' },
+      custom: { color: '#c084fc', letter: '!', dark: true },
+    };
+
+    const ensureCursorTextures = (phaserScene: Phaser.Scene): void => {
+      for (const [kind, style] of Object.entries(CURSOR_STYLE)) {
+        const key = `am_cursor_${kind}`;
+        if (phaserScene.textures.exists(key)) continue;
+        const texture = phaserScene.textures.createCanvas(key, 40, 40);
+        if (!texture) continue;
+        const ctx2d = texture.context;
+        ctx2d.beginPath();
+        ctx2d.arc(20, 20, 16, 0, Math.PI * 2);
+        ctx2d.fillStyle = style.color;
+        ctx2d.fill();
+        ctx2d.lineWidth = 3;
+        ctx2d.strokeStyle = 'rgba(11,11,13,0.9)';
+        ctx2d.stroke();
+        ctx2d.fillStyle = style.dark ? '#0b0b0d' : '#ffffff';
+        ctx2d.font = 'bold 20px Inter, system-ui, sans-serif';
+        ctx2d.textAlign = 'center';
+        ctx2d.textBaseline = 'middle';
+        ctx2d.fillText(style.letter, 20, 21);
+        texture.refresh();
+        const source = texture.getSourceImage() as HTMLCanvasElement;
+        cursorCssByKind.set(kind, `url(${source.toDataURL()}) 20 20, auto`);
+      }
+    };
+
+    const updateHover = (hotspot: RenderHotspotModel | null, point: Vec2 | null): void => {
+      const phaserScene = sceneInstance;
+      if (canvasEl) {
+        if (hotspot && phaserScene) {
+          ensureCursorTextures(phaserScene);
+          const kind = cursorKindForVerb(hoverVerb ?? 'use');
+          canvasEl.style.cursor = cursorCssByKind.get(kind) ?? 'pointer';
+        } else {
+          canvasEl.style.cursor = '';
+        }
+      }
+      drawHotspotHighlight(hotspot);
+      if (hoverLabel) {
+        if (hotspot && point) {
+          hoverLabel.setVisible(true);
+          hoverLabel.setText(actionHoverLabel(hoverVerb ?? 'use', hotspot.name));
+          hoverLabel.setPosition(point.x + 18, point.y + 20);
+        } else {
+          hoverLabel.setVisible(false);
+        }
+      }
+      const info: HoverInteractionInfo | null =
+        hotspot && hoverVerb
+          ? {
+              hotspotId: hotspot.id,
+              hotspotName: hotspot.name,
+              verb: hoverVerb,
+              label: actionHoverLabel(hoverVerb, hotspot.name),
+              cursorKind: cursorKindForVerb(hoverVerb),
+            }
+          : null;
+      const key = info ? `${info.hotspotId}:${info.verb}` : '';
+      if (key !== updateHover.lastKey) {
+        updateHover.lastKey = key;
+        this.callbacks.onHoverInteraction?.(info);
+      }
+    };
+    updateHover.lastKey = '';
+
+    const refreshHoverAtPointer = (): RenderHotspotModel | null => {
+      if (!lastPointer) return null;
+      const model = modelRef.current;
+      const hotspot = hotspotAt(model.hotspots, lastPointer);
+      hoverHotspotId = hotspot?.id ?? null;
+      hoverVerb = hotspot ? currentVerbFor(hotspot) : null;
+      updateHover(hotspot, lastPointer);
+      return hotspot;
+    };
+
+    const handlePointerMove = (worldX: number, worldY: number): void => {
+      lastPointer = { x: worldX, y: worldY };
+      refreshHoverAtPointer();
+    };
+
+    const cycleHoverVerb = (): void => {
+      const model = modelRef.current;
+      if (!lastPointer) return;
+      const hotspot = hotspotAt(model.hotspots, lastPointer);
+      if (!hotspot) return;
+      const current =
+        hoverHotspotId === hotspot.id && hoverVerb ? hoverVerb : currentVerbFor(hotspot);
+      const next = nextVerb(current, INTERACTION_VERBS);
+      verbMemory.set(hotspot.id, { verb: next, manual: true });
+      hoverVerb = next;
+      this.log('info', `Verb for "${hotspot.name}": ${actionHoverLabel(next, hotspot.name)}`);
+      refreshHoverAtPointer();
+    };
+
     const applyCharacterTransform = (rt: CharacterRuntime, time: number): void => {
       const pos = rt.movement.position;
       const sceneDoc = sceneRef.current;
@@ -271,6 +713,12 @@ export class PhaserRuntime {
       const frameH = rt.model.sprite?.frameHeight ?? PLACEHOLDER_H;
       const topY = pos.y - frameH * effScale * anchorY;
       rt.label.setPosition(pos.x, topY - 4);
+      if (rt.bubble) {
+        rt.bubble.setPosition(pos.x, topY - 12);
+        if (time > rt.bubbleUntil) {
+          rt.bubble.setVisible(false);
+        }
+      }
     };
 
     const handleArrive = (rt: CharacterRuntime): void => {
@@ -288,6 +736,25 @@ export class PhaserRuntime {
         `Character "${name}" arrived at (${Math.round(pos.x)}, ${Math.round(pos.y)})`,
       );
       this.callbacks.onCharacterArrived?.(name, rt.model.instanceId);
+
+      // Phase 04: an interaction was waiting for this arrival — face the
+      // target (above), play the verb animation, then run responses.
+      if (rt.pendingAction) {
+        const pending = rt.pendingAction;
+        rt.pendingAction = null;
+        const clipId =
+          playClipByKind(rt, animationKindForVerb(pending.action.verb)) ??
+          resolveClip(rt, 'interact');
+        const phaserScene = sceneInstance;
+        if (phaserScene) {
+          phaserScene.time.delayedCall(clipDurationMs(rt, clipId), () => {
+            runResponses(pending.action, pending.hotspot);
+          });
+        } else {
+          runResponses(pending.action, pending.hotspot);
+        }
+        return;
+      }
 
       let playedInteract = false;
       if (rt.arrivedHotspot) {
@@ -349,32 +816,8 @@ export class PhaserRuntime {
       }
     };
 
-    const handleRuntimeClick = (worldX: number, worldY: number): void => {
-      const model = modelRef.current;
+    const startWalk = (rt: CharacterRuntime, target: Vec2): void => {
       const sceneDoc = sceneRef.current;
-      const point: Vec2 = {
-        x: Math.min(model.width, Math.max(0, worldX)),
-        y: Math.min(model.height, Math.max(0, worldY)),
-      };
-      const runtimes = [...charRuntimes.values()];
-      const rt = runtimes.find((r) => r.model.isPlayer) ?? runtimes[0] ?? null;
-      if (!rt) {
-        this.log('info', 'Click ignored: no character is placed in this scene');
-        return;
-      }
-
-      const hotspot = hotspotAt(model.hotspots, point);
-      let target = point;
-      rt.faceTarget = null;
-      rt.arrivedHotspot = false;
-      if (hotspot) {
-        const anchor = hotspotAnchor(hotspot);
-        rt.faceTarget = anchor;
-        rt.arrivedHotspot = true;
-        target = nearestWalkablePoint(sceneDoc, anchor) ?? anchor;
-        this.log('info', `Character "${rt.model.name}" walks to "${hotspot.name}"`);
-      }
-
       const path = findPath(sceneDoc, rt.movement.position, target);
       if (path === null || path.length === 0) {
         this.log(
@@ -383,9 +826,9 @@ export class PhaserRuntime {
         );
         rt.faceTarget = null;
         rt.arrivedHotspot = false;
+        rt.pendingAction = null;
         return;
       }
-
       rt.movement = setMovementTarget(rt.movement, path);
       const walkClip = resolveClip(rt, 'move');
       if (walkClip) {
@@ -395,6 +838,93 @@ export class PhaserRuntime {
         'info',
         `Character "${rt.model.name}" started walking to (${Math.round(target.x)}, ${Math.round(target.y)})`,
       );
+    };
+
+    const handleRuntimeClick = (worldX: number, worldY: number): void => {
+      const model = modelRef.current;
+      const sceneDoc = sceneRef.current;
+      const point: Vec2 = {
+        x: Math.min(model.width, Math.max(0, worldX)),
+        y: Math.min(model.height, Math.max(0, worldY)),
+      };
+      const rt = playerRuntime();
+      if (!rt) {
+        this.log('info', 'Click ignored: no character is placed in this scene');
+        return;
+      }
+
+      // A fresh click cancels any pending interaction / running responses,
+      // but state/flag commits queued behind a spoken line still apply so
+      // interrupting a line cannot leave the world half-changed.
+      if (activeRun) {
+        for (const step of activeRun.steps.slice(activeRun.index)) {
+          if (step.kind === 'set-state') {
+            interactionStates.set(step.targetId, step.state);
+            applyStateToEntity(step.targetId);
+          } else if (step.kind === 'set-flag') {
+            interactionFlags[step.flag] = step.value;
+          }
+        }
+        activeRun = null;
+      }
+      rt.pendingAction = null;
+      rt.arrivedHotspot = false;
+      rt.faceTarget = null;
+
+      const hotspot = hotspotAt(model.hotspots, point);
+      if (!hotspot) {
+        startWalk(rt, point);
+        return;
+      }
+
+      const mem = verbMemory.get(hotspot.id);
+      const resolution = resolveAction(hotspot.interactions, interactionContext(), {
+        defaultActionId: hotspot.defaultActionId,
+        explicitVerb: mem?.manual ? mem.verb : null,
+      });
+
+      if (resolution.status === 'wrong-verb') {
+        reactInPlace(
+          rt,
+          hotspot,
+          resolution.verb,
+          hotspot.wrongActionLine || genericWrongLine(resolution.verb, hotspot.name),
+        );
+        return;
+      }
+      if (resolution.status === 'unavailable') {
+        reactInPlace(
+          rt,
+          hotspot,
+          resolution.action.verb,
+          resolution.action.unavailableLine || genericUnavailableLine(resolution.action),
+        );
+        return;
+      }
+      if (resolution.status === 'none') {
+        // Legacy hotspot behaviour (Phase 03): walk there, play interact.
+        rt.faceTarget = hotspotAnchor(hotspot);
+        rt.arrivedHotspot = true;
+        const target =
+          nearestWalkablePoint(sceneDoc, hotspotAnchor(hotspot)) ?? hotspotAnchor(hotspot);
+        this.log('info', `Character "${rt.model.name}" walks to "${hotspot.name}"`);
+        startWalk(rt, target);
+        return;
+      }
+
+      // Run: walk to the interaction point, face the target, animate, execute.
+      rt.pendingAction = { action: resolution.action, hotspot };
+      rt.faceTarget = hotspotAnchor(hotspot);
+      const standPoint =
+        nearestWalkablePoint(sceneDoc, interactionPoint(hotspot, rt.movement.position)) ??
+        nearestWalkablePoint(sceneDoc, hotspotAnchor(hotspot));
+      if (!standPoint) {
+        rt.pendingAction = null;
+        reactInPlace(rt, hotspot, resolution.action.verb, "I can't get there.");
+        return;
+      }
+      this.log('info', `Character "${rt.model.name}" walks to "${hotspot.name}"`);
+      startWalk(rt, standPoint);
     };
 
     const createCharacterAnimations = (
@@ -427,6 +957,18 @@ export class PhaserRuntime {
       // Clear previous draw: Phaser `children.removeAll(true)` destroys them.
       phaserScene.children.removeAll(true);
       charRuntimes.clear();
+      entityObjects.clear();
+      // Phase 04: seed authored states once per play session.
+      for (const entity of modelRef.current.entities) {
+        if (entity.state && !interactionStates.has(entity.id)) {
+          interactionStates.set(entity.id, entity.state);
+        }
+      }
+      for (const hotspot of modelRef.current.hotspots) {
+        if (hotspot.state && !interactionStates.has(hotspot.id)) {
+          interactionStates.set(hotspot.id, hotspot.state);
+        }
+      }
       debugGraphics = null;
       const model = modelRef.current;
 
@@ -535,9 +1077,10 @@ export class PhaserRuntime {
         .map((entry) => entry.entity);
 
       sortedEntities.forEach((entity, order) => {
-        if (!entity.visible) {
+        if (!entity.visible || interactionStates.get(entity.id) === 'hidden') {
           return;
         }
+        const childCountBefore = phaserScene.children.list.length;
         const color = hexToNumber(entity.color);
         const depth = DEPTH_ENTITY_BASE + entity.layerIndex * 100 + order;
         const rotation = PhaserLib.Math.DegToRad(entity.rotationDeg);
@@ -613,6 +1156,7 @@ export class PhaserRuntime {
             .setOrigin(0.5, 0)
             .setDepth(depth);
         }
+        entityObjects.set(entity.id, phaserScene.children.list.slice(childCountBefore));
       });
 
       // Placed characters (Phase 03): sprites or placeholders, animated by
@@ -670,6 +1214,9 @@ export class PhaserRuntime {
           faceTarget: null,
           arrivedHotspot: false,
           usingPlaceholder,
+          pendingAction: null,
+          bubble: null,
+          bubbleUntil: 0,
         };
         charRuntimes.set(ch.instanceId, runtime);
         applyCharacterTransform(runtime, 0);
@@ -718,6 +1265,24 @@ export class PhaserRuntime {
             .setDepth(DEPTH_HOTSPOT);
         }
       }
+
+      // Phase 04 hover affordances (label + highlight), recreated per draw.
+      hoverGraphics = phaserScene.add.graphics().setDepth(DEPTH_DEBUG + 400);
+      hoverLabel = phaserScene.add
+        .text(0, 0, '', {
+          fontFamily: 'Inter, system-ui, sans-serif',
+          fontSize: '14px',
+          fontStyle: 'bold',
+          color: '#0b0b0d',
+          backgroundColor: '#ffd400',
+          padding: { x: 8, y: 4 },
+        })
+        .setDepth(DEPTH_DEBUG + 450)
+        .setVisible(false);
+      hoverHotspotId = null;
+      hoverVerb = null;
+      updateHover.lastKey = '';
+      this.callbacks.onHoverInteraction?.(null);
     };
 
     class AdventureScene extends PhaserLib.Scene {
@@ -725,8 +1290,20 @@ export class PhaserRuntime {
         // Capture the live Phaser scene so setScene() can redraw it.
         // eslint-disable-next-line @typescript-eslint/no-this-alias
         sceneInstance = this;
+        canvasEl = this.game.canvas;
+        canvasEl.addEventListener('contextmenu', (event) => event.preventDefault());
+        this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+          handlePointerMove(pointer.worldX, pointer.worldY);
+        });
         this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-          handleRuntimeClick(pointer.worldX, pointer.worldY);
+          lastPointer = { x: pointer.worldX, y: pointer.worldY };
+          if (pointer.button === 2) {
+            cycleHoverVerb();
+            return;
+          }
+          if (pointer.button === 0) {
+            handleRuntimeClick(pointer.worldX, pointer.worldY);
+          }
         });
         drawScene(this);
       }
@@ -843,20 +1420,60 @@ export class PhaserRuntime {
   }
 
   /** Pushes a new scene document into the mounted runtime (if any). */
-  setScene(scene: Scene, characters?: readonly CharacterDefinition[]): void {
+  setScene(
+    scene: Scene,
+    characters?: readonly CharacterDefinition[],
+    allScenes?: readonly Scene[],
+  ): void {
     if (characters !== undefined) {
       this.charactersRef.current = characters;
     }
+    if (allScenes !== undefined) {
+      this.scenesRegistry = [...allScenes];
+    }
+    // Phase 04 scene transitions: when the scene changes and it has no
+    // placement for the player character, spawn the player at the
+    // requested entry point (or the scene spawn point) so goto-scene
+    // responses work even into scenes without placed characters.
+    let effectiveScene = scene;
+    if (scene.id !== this.lastSceneId) {
+      this.lastSceneId = scene.id;
+      const playerId = this.playerPlacement?.characterId;
+      if (playerId && this.playerPlacement) {
+        if (!scene.characters.some((c) => c.characterId === playerId)) {
+          effectiveScene = {
+            ...scene,
+            characters: [
+              ...scene.characters,
+              {
+                ...this.playerPlacement,
+                position: this.pendingEntryPoint ?? { ...scene.spawnPoint },
+              },
+            ],
+          };
+        } else if (this.pendingEntryPoint) {
+          // Arriving through a door: enter at the requested point instead
+          // of the authored placement position.
+          effectiveScene = {
+            ...scene,
+            characters: scene.characters.map((c) =>
+              c.characterId === playerId ? { ...c, position: { ...this.pendingEntryPoint! } } : c,
+            ),
+          };
+        }
+      }
+      this.pendingEntryPoint = null;
+    }
     if (this.sceneRef) {
-      this.sceneRef.current = scene;
+      this.sceneRef.current = effectiveScene;
     } else {
-      this.sceneRef = { current: scene };
+      this.sceneRef = { current: effectiveScene };
     }
     if (!this.modelRef) {
-      this.modelRef = { current: toRenderModel(scene, this.charactersRef.current) };
+      this.modelRef = { current: toRenderModel(effectiveScene, this.charactersRef.current) };
       return;
     }
-    this.modelRef.current = toRenderModel(scene, this.charactersRef.current);
+    this.modelRef.current = toRenderModel(effectiveScene, this.charactersRef.current);
     if (this.game) {
       this.game.scale.setGameSize(scene.width, scene.height);
     }

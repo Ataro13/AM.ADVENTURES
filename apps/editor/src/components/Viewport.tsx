@@ -12,7 +12,7 @@ import {
   XIcon,
 } from '@am-adventure/ui-components';
 import { PhaserRuntime } from '@am-adventure/renderer';
-import type { RuntimeState } from '@am-adventure/renderer';
+import type { HoverInteractionInfo, RuntimeState } from '@am-adventure/renderer';
 import {
   createCircleHotspot,
   createPolygonHotspot,
@@ -152,10 +152,16 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
   const [mountError, setMountError] = useState<string | null>(null);
   const spawnDraggingRef = useRef(false);
 
+  const [hoverInfo, setHoverInfo] = useState<HoverInteractionInfo | null>(null);
+
   if (runtimeRef.current === null) {
     runtimeRef.current = new PhaserRuntime({
       onLog: (level, message) => logRef.current(level, message),
       onError: (error) => errorRef.current(error.message),
+      onHoverInteraction: (info) => setHoverInfo(info),
+      // Scene transitions are applied inside the runtime via its scene
+      // registry; the editor document's active scene does not change while
+      // playing (it would remount this viewport and lose the session).
     });
   }
 
@@ -177,14 +183,21 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
       return;
     }
     setMountError(null);
-    void runtime.mount(host, sceneRef.current, store().project?.characters ?? []).then(
-      () => undefined,
-      (error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        setMountError(message);
-        errorRef.current(message);
-      },
-    );
+    void runtime
+      .mount(
+        host,
+        sceneRef.current,
+        store().project?.characters ?? [],
+        store().project?.scenes ?? [],
+      )
+      .then(
+        () => undefined,
+        (error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          setMountError(message);
+          errorRef.current(message);
+        },
+      );
   }, [isRuntimeVisible, runtimeState]);
 
   useEffect(() => {
@@ -196,7 +209,7 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
   useEffect(() => {
     const runtime = runtimeRef.current;
     if (runtime?.isMounted) {
-      runtime.setScene(scene, store().project?.characters ?? []);
+      runtime.setScene(scene, store().project?.characters ?? [], store().project?.scenes ?? []);
     }
   }, [scene]);
 
@@ -1434,6 +1447,14 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
           Spawn ({Math.round(scene.spawnPoint.x)}, {Math.round(scene.spawnPoint.y)})
         </span>
         <span>{snapToGrid ? 'Snap 8px ON' : 'Snap OFF'}</span>
+        {isRuntimeVisible && hoverInfo && (
+          <span
+            className="viewport__hover-chip"
+            title="Current interaction (right-click cycles verbs)"
+          >
+            {hoverInfo.label}
+          </span>
+        )}
         {isRuntimeVisible && (
           <button
             type="button"

@@ -1,4 +1,5 @@
 import { createId } from '@am-adventure/core';
+import type { InteractionAction } from '@am-adventure/interaction-system';
 import type {
   BackgroundLayerKind,
   CircleHotspot,
@@ -132,6 +133,7 @@ export interface CreateEntityOptions {
   position?: Vec2;
   label?: string;
   rotation?: number;
+  state?: string;
   layerId?: string;
   /** Layer kind to place the entity on when `layerId` is not given. */
   layerKind?: LayerKind;
@@ -156,6 +158,7 @@ export function createEntity(
     visible: true,
     opacity: 1,
     layerId,
+    state: options.state ?? '',
     ...(kind === 'label' || kind === 'spawn'
       ? { label: options.label ?? preset.label ?? '' }
       : options.label !== undefined
@@ -205,6 +208,19 @@ export interface CreateHotspotOptions {
   priority?: number;
   visibleInEditor?: boolean;
   linkedEntityId?: string | null;
+  interactions?: InteractionAction[];
+  defaultActionId?: string | null;
+  wrongActionLine?: string;
+  state?: string;
+}
+
+function hotspotInteractionFields(options: CreateHotspotOptions) {
+  return {
+    interactions: options.interactions ?? [],
+    defaultActionId: options.defaultActionId ?? null,
+    wrongActionLine: options.wrongActionLine ?? '',
+    state: options.state ?? '',
+  };
 }
 
 export function createRectangleHotspot(
@@ -221,6 +237,7 @@ export function createRectangleHotspot(
     priority: options.priority ?? 0,
     visibleInEditor: options.visibleInEditor ?? true,
     linkedEntityId: options.linkedEntityId ?? null,
+    ...hotspotInteractionFields(options),
   };
 }
 
@@ -238,6 +255,7 @@ export function createCircleHotspot(
     priority: options.priority ?? 0,
     visibleInEditor: options.visibleInEditor ?? true,
     linkedEntityId: options.linkedEntityId ?? null,
+    ...hotspotInteractionFields(options),
   };
 }
 
@@ -253,6 +271,7 @@ export function createPolygonHotspot(
     priority: options.priority ?? 0,
     visibleInEditor: options.visibleInEditor ?? true,
     linkedEntityId: options.linkedEntityId ?? null,
+    ...hotspotInteractionFields(options),
   };
 }
 

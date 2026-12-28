@@ -19,6 +19,7 @@
   "dependencies": {
     "@am-adventure/character-system": "workspace:*",
     "@am-adventure/core": "workspace:*",
+    "@am-adventure/interaction-system": "workspace:*",
     "@am-adventure/scene-system": "workspace:*",
     "phaser": "^3.80.1"
   },

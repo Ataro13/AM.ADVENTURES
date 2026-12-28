@@ -46,7 +46,7 @@ test('full flow: create, scene, entity, drag, inspector, play/pause/stop', async
   // 3. Add a scene.
   await page.getByRole('button', { name: 'Add scene' }).first().click();
   await expect(
-    page.getByLabel('Project explorer').getByText('Scene 2', { exact: true }),
+    page.getByLabel('Project explorer').getByText('Scene 3', { exact: true }),
   ).toBeVisible();
 
   // 4. Add an entity — it becomes selected and the Inspector shows it.
@@ -98,7 +98,7 @@ test('project survives a reload via autosave (steps 11-12)', async ({ page }) =>
 
   await page.getByRole('button', { name: 'Add scene' }).first().click();
   await expect(
-    page.getByLabel('Project explorer').getByText('Scene 2', { exact: true }),
+    page.getByLabel('Project explorer').getByText('Scene 3', { exact: true }),
   ).toBeVisible();
 
   // Autosave indicator appears after mutations.
@@ -110,7 +110,7 @@ test('project survives a reload via autosave (steps 11-12)', async ({ page }) =>
     page.getByLabel('Project explorer').getByText('Persistent Adventure', { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByLabel('Project explorer').getByText('Scene 2', { exact: true }),
+    page.getByLabel('Project explorer').getByText('Scene 3', { exact: true }),
   ).toBeVisible();
 });
 
@@ -156,20 +156,20 @@ test('phase 02: demo room, layer lock, scene duplicate, draw hotspot + walkable 
   // Demo room: embedded background image, 5 objects, 3 hotspots, 1 walkable area.
   await expect(page.locator('img.scene-bg')).toBeVisible();
   await expect(explorer.getByText('Hero', { exact: true }).first()).toBeVisible();
-  await expect(explorer.getByText(/Hotspots — 3/)).toBeVisible();
+  await expect(explorer.getByText(/Hotspots — 5/)).toBeVisible();
   await expect(explorer.getByText('Main Floor', { exact: true })).toBeVisible();
   await expect(explorer.getByText(/Walkable Areas — 1/)).toBeVisible();
 
   // Layer locking: locking Objects blocks adding objects to it.
   await page.getByRole('button', { name: 'Lock layer Objects' }).click();
   await page.getByRole('button', { name: 'Add rectangle object' }).click();
-  await expect(explorer.getByText(/Objects — 5/)).toBeVisible();
+  await expect(explorer.getByText(/Objects — 6/)).toBeVisible();
   await page.getByRole('button', { name: 'Unlock layer Objects' }).click();
 
   // Scene duplication creates an activated copy with fresh content ids.
   await page.getByRole('button', { name: 'Duplicate scene Main Scene' }).click();
   await expect(explorer.getByText('Main Scene Copy', { exact: true })).toBeVisible();
-  await expect(explorer.getByText(/Hotspots — 3/)).toBeVisible();
+  await expect(explorer.getByText(/Hotspots — 5/)).toBeVisible();
 
   // Switch back to the original scene.
   await explorer.getByRole('button', { name: /^Main Scene 1280/ }).click();
@@ -192,7 +192,7 @@ test('phase 02: demo room, layer lock, scene duplicate, draw hotspot + walkable 
   await page.mouse.move(b.x, b.y, { steps: 8 });
   await page.mouse.up();
   await expect(page.locator('section[aria-label="Selected hotspot"]')).toBeVisible();
-  await expect(explorer.getByText(/Hotspots — 4/)).toBeVisible();
+  await expect(explorer.getByText(/Hotspots — 6/)).toBeVisible();
 
   // Draw a polygon walkable area with the Walk Area tool (double-click to finish).
   await page.getByRole('button', { name: 'Walk Area' }).click();
@@ -214,7 +214,7 @@ test('phase 02: demo room, layer lock, scene duplicate, draw hotspot + walkable 
   await expect(page.getByText(/Autosaved/)).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Project explorer')).toBeVisible();
-  await expect(page.getByLabel('Project explorer').getByText(/Hotspots — 4/)).toBeVisible();
+  await expect(page.getByLabel('Project explorer').getByText(/Hotspots — 6/)).toBeVisible();
   await expect(page.getByLabel('Project explorer').getByText(/Walkable Areas — 2/)).toBeVisible();
   await expect(
     page.getByLabel('Project explorer').getByText('Main Scene', { exact: true }),
@@ -267,8 +267,8 @@ test('phase 03: character manager, character editor, placement and runtime click
 
   // Demo roster: Mira with a sprite sheet + idle/walk/talk/interact clips,
   // placed once in the demo room as the player character.
-  await expect(explorer.getByText(/Characters — 1/)).toBeVisible();
-  await expect(explorer.getByText(/idle yes · walk yes · 1 placed/)).toBeVisible();
+  await expect(explorer.getByText(/Characters — 2/)).toBeVisible();
+  await expect(explorer.getByText(/4 anim · idle yes · walk yes · 1 placed/)).toBeVisible();
 
   // Open the Character Editor from the roster row.
   await explorer.getByRole('button', { name: /4 anim · idle yes/ }).click();
@@ -292,7 +292,7 @@ test('phase 03: character manager, character editor, placement and runtime click
   await expect(placedSection.getByText(/animations · idle yes · walk yes/)).toBeVisible();
   await page.keyboard.press('Delete');
   await expect(placedSection).toBeHidden();
-  await expect(explorer.getByText(/idle yes · walk yes · 1 placed/)).toBeVisible();
+  await expect(explorer.getByText(/4 anim · idle yes · walk yes · 1 placed/)).toBeVisible();
 
   // Real runtime: Play, click the floor on the right side, Mira walks
   // there (Idle -> Walk on `move`) and stops (Walk -> Idle on `stop`).
@@ -304,6 +304,83 @@ test('phase 03: character manager, character editor, placement and runtime click
   await page.mouse.click(box!.x + box!.width * 0.7, box!.y + box!.height * 0.83);
   await expect(consolePanel.getByText(/started walking to/)).toBeVisible({ timeout: 10000 });
   await expect(consolePanel.getByText(/arrived at/)).toBeVisible({ timeout: 15000 });
+
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+});
+
+test('phase 04: interactions — examine window, open door to Street, talk to Bram, wrong verb', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await createProject(page, 'Phase Four E2E');
+
+  const consolePanel = page.getByLabel('Console');
+  const chip = page.locator('.viewport__hover-chip');
+
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const canvas = page.locator('.viewport__phaser-host canvas');
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  const at = (fx: number, fy: number) => ({
+    x: box!.x + box!.width * fx,
+    y: box!.y + box!.height * fy,
+  });
+  await page.waitForTimeout(1500);
+
+  // Hover the door: contextual cursor label says "Open Door".
+  const door = at(0.875, 0.55);
+  await page.mouse.move(door.x, door.y);
+  await expect(chip).toHaveText('Open Door', { timeout: 10000 });
+
+  // Click the door: Mira walks over, creaks it open (sound + event fire).
+  await page.mouse.click(door.x, door.y);
+  await expect(consolePanel.getByText(/creaks open/)).toBeVisible({ timeout: 20000 });
+  await expect(consolePanel.getByText(/door-opened/)).toBeVisible({ timeout: 10000 });
+  await expect(consolePanel.getByText(/Sound: "creak"/)).toBeVisible({ timeout: 10000 });
+
+  // Click again: the smart default is now "Go through" -> Street scene
+  // (the runtime switches scenes internally via its scene registry).
+  await page.mouse.click(door.x, door.y);
+  await expect(consolePanel.getByText(/Entering scene "Street"/)).toBeVisible({
+    timeout: 25000,
+  });
+
+  // Back inside through the workshop door.
+  const backDoor = at(0.133, 0.653);
+  await page.mouse.move(backDoor.x, backDoor.y);
+  await page.waitForTimeout(400);
+  await page.mouse.click(backDoor.x, backDoor.y);
+  await expect(consolePanel.getByText(/Entering scene "Main Scene"/)).toBeVisible({
+    timeout: 25000,
+  });
+
+  // Talk to Bram the NPC: hover label + both spoken lines.
+  const bram = at(0.64, 0.732);
+  await page.mouse.move(bram.x, bram.y);
+  await expect(chip).toHaveText('Talk to Bram', { timeout: 10000 });
+  await page.mouse.click(bram.x, bram.y);
+  await expect(consolePanel.getByText(/Mind the mechanism/)).toBeVisible({ timeout: 25000 });
+  await expect(consolePanel.getByText(/take it slow/)).toBeVisible({ timeout: 15000 });
+
+  // Examine the window.
+  const win = at(0.8, 0.3);
+  await page.mouse.move(win.x, win.y);
+  await page.mouse.click(win.x, win.y);
+  await expect(consolePanel.getByText(/quiet street/)).toBeVisible({ timeout: 25000 });
+
+  // Wrong verb: cycle verbs with right-clicks until "Talk to Door", click.
+  await page.mouse.move(door.x, door.y);
+  await page.waitForTimeout(400);
+  let label = await chip.textContent().catch(() => '');
+  for (let i = 0; i < 11 && !label?.includes('Talk to'); i++) {
+    await page.mouse.click(door.x, door.y, { button: 'right' });
+    await page.waitForTimeout(250);
+    label = await chip.textContent().catch(() => '');
+  }
+  expect(label).toContain('Talk to');
+  await page.mouse.click(door.x, door.y);
+  await expect(consolePanel.getByText(/nothing to say/)).toBeVisible({ timeout: 15000 });
 
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
 });

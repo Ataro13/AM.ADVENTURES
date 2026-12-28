@@ -35,7 +35,7 @@ describe('editor store — project lifecycle', () => {
 
     const project = store.getState().project;
     expect(project?.name).toBe('My Adventure');
-    expect(project?.scenes).toHaveLength(1);
+    expect(project?.scenes).toHaveLength(2); // demo: Main Scene + Street
 
     const restored = await storage.load();
     expect(restored?.id).toBe(project?.id);
@@ -55,12 +55,12 @@ describe('editor store — project lifecycle', () => {
     const { store } = makeStore();
     await store.getState().newProject('Scenes', {});
     store.getState().addScene('Forest');
-    expect(store.getState().project?.scenes).toHaveLength(2);
+    expect(store.getState().project?.scenes).toHaveLength(3); // demo scenes + Forest
     expect(getActiveScene(store.getState().project!).name).toBe('Forest');
 
     const forestId = getActiveScene(store.getState().project!).id;
     store.getState().deleteScene(forestId);
-    expect(store.getState().project?.scenes).toHaveLength(1);
+    expect(store.getState().project?.scenes).toHaveLength(2);
 
     const onlyId = store.getState().project!.scenes[0]!.id;
     store.getState().deleteScene(onlyId);
@@ -126,7 +126,7 @@ describe('editor store — Phase 02 scenes, layers, backgrounds', () => {
 
     store.getState().duplicateScene(source.id);
     const project = store.getState().project!;
-    expect(project.scenes).toHaveLength(2);
+    expect(project.scenes).toHaveLength(3); // demo scenes + the copy
     const copy = getActiveScene(project);
     expect(copy.id).not.toBe(source.id);
     expect(copy.name).toContain('Copy');

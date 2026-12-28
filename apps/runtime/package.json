@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@am-adventure/core": "workspace:*",
+    "@am-adventure/interaction-system": "workspace:*",
     "@am-adventure/project-system": "workspace:*",
     "@am-adventure/renderer": "workspace:*",
     "@am-adventure/scene-system": "workspace:*",

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { createId } from '@am-adventure/core';
+import { InteractionActionSchema } from '@am-adventure/interaction-system';
 
 /**
  * Scene document schemas (Phase 02 extends Phase 01; project format v2).
@@ -149,6 +150,13 @@ export const SceneEntitySchema = z.object({
   layerId: IdSchema,
   /** Optional display text, mainly for `label` and `spawn` entities. */
   label: z.string().max(500).optional(),
+  /**
+   * Authored initial state name (Phase 04), e.g. `closed`, `open`,
+   * `hidden`. Interaction conditions (`state-is`) and runtime
+   * `set-state` responses read/write the live copy of this value;
+   * the special state `hidden` also hides the entity in the runtime.
+   */
+  state: z.string().trim().max(120).default(''),
 });
 
 /* ----------------------------------------------------------------- hotspots */
@@ -159,6 +167,20 @@ const HotspotBase = {
   priority: z.number().int().min(-1000).max(1000).default(0),
   visibleInEditor: z.boolean().default(true),
   linkedEntityId: IdSchema.nullable().default(null),
+  /**
+   * Interaction actions available on this hotspot (Phase 04). Empty means
+   * the legacy behaviour: click walks the player here and plays `interact`.
+   */
+  interactions: z.array(InteractionActionSchema).max(64).default([]),
+  /** Action used by a plain click when available (smart default). */
+  defaultActionId: IdSchema.nullable().default(null),
+  /**
+   * Spoken reaction when the player tries a verb that has no action here
+   * (e.g. talking to a door). Empty uses a generic per-verb line.
+   */
+  wrongActionLine: z.string().max(500).default(''),
+  /** Authored initial state (e.g. `closed`); see entity `state`. */
+  state: z.string().trim().max(120).default(''),
 };
 
 export const RectangleHotspotSchema = z.object({

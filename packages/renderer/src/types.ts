@@ -7,6 +7,11 @@ import type {
   CharacterDirection,
 } from '@am-adventure/character-system';
 import type { AppError } from '@am-adventure/core';
+import type {
+  CursorKind,
+  InteractionAction,
+  InteractionVerb,
+} from '@am-adventure/interaction-system';
 
 /**
  * Pure render-model mapping from a scene document (format v2).
@@ -31,6 +36,8 @@ export interface RenderEntityModel {
   label: string;
   layerId: string;
   layerIndex: number;
+  /** Authored initial entity state (Phase 04), e.g. `hidden`, `open`. */
+  state: string;
 }
 
 export interface RenderBackgroundModel {
@@ -62,6 +69,13 @@ export interface RenderHotspotModel {
   radius: number;
   /** Polygon hotspots (also rectangle/circle anchor-less fallback). */
   points: Vec2[];
+  /** Interaction actions authored on this hotspot (Phase 04). */
+  interactions: InteractionAction[];
+  defaultActionId: string | null;
+  /** Spoken reaction for verbs without an action; '' = generic line. */
+  wrongActionLine: string;
+  /** Authored initial hotspot state (e.g. `closed`). */
+  state: string;
 }
 
 export interface RenderWalkModel {
@@ -177,6 +191,7 @@ export function toRenderModel(
         visible: entity.visible && (layerVisible.get(entity.layerId) ?? true),
         opacity: entity.opacity,
         label: entity.label ?? '',
+        state: entity.state ?? '',
         layerId: entity.layerId,
         layerIndex: getLayerIndex(scene, entity.layerId),
       };
@@ -197,6 +212,10 @@ export function toRenderModel(
             height: h.size.height,
             radius: 0,
             points: [] as Vec2[],
+            interactions: h.interactions.map((a) => ({ ...a })),
+            defaultActionId: h.defaultActionId,
+            wrongActionLine: h.wrongActionLine,
+            state: h.state,
           };
         }
         if (h.shape === 'circle') {
@@ -212,6 +231,10 @@ export function toRenderModel(
             height: h.radius * 2,
             radius: h.radius,
             points: [] as Vec2[],
+            interactions: h.interactions.map((a) => ({ ...a })),
+            defaultActionId: h.defaultActionId,
+            wrongActionLine: h.wrongActionLine,
+            state: h.state,
           };
         }
         return {
@@ -226,6 +249,10 @@ export function toRenderModel(
           height: 0,
           radius: 0,
           points: h.points.map((p) => ({ ...p })),
+          interactions: h.interactions.map((a) => ({ ...a })),
+          defaultActionId: h.defaultActionId,
+          wrongActionLine: h.wrongActionLine,
+          state: h.state,
         };
       }),
     characters: scene.characters.map((placed) => {
@@ -369,6 +396,74 @@ export function hotspotAnchor(hotspot: RenderHotspotModel): Vec2 {
   return { x: hotspot.centerX, y: hotspot.centerY };
 }
 
+/** Nearest point on a segment from `p` (used by interaction routing). */
+function nearestPointOnSegment(p: Vec2, a: Vec2, b: Vec2): Vec2 {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  const t =
+    lenSq === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+  return { x: a.x + dx * t, y: a.y + dy * t };
+}
+
+/**
+ * Point where the player should stand to interact with a hotspot: the
+ * nearest point on the hotspot boundary to `from`. Callers snap it to the
+ * walkable area (e.g. via `nearestWalkablePoint`).
+ */
+export function interactionPoint(hotspot: RenderHotspotModel, from: Vec2): Vec2 {
+  if (hotspot.shape === 'rectangle') {
+    const left = hotspot.centerX - hotspot.width / 2;
+    const right = hotspot.centerX + hotspot.width / 2;
+    const top = hotspot.centerY - hotspot.height / 2;
+    const bottom = hotspot.centerY + hotspot.height / 2;
+    const candidates = [
+      { x: Math.min(right, Math.max(left, from.x)), y: top },
+      { x: Math.min(right, Math.max(left, from.x)), y: bottom },
+      { x: left, y: Math.min(bottom, Math.max(top, from.y)) },
+      { x: right, y: Math.min(bottom, Math.max(top, from.y)) },
+    ];
+    return candidates.reduce((best, c) =>
+      Math.hypot(c.x - from.x, c.y - from.y) < Math.hypot(best.x - from.x, best.y - from.y)
+        ? c
+        : best,
+    );
+  }
+  if (hotspot.shape === 'circle') {
+    const dx = from.x - hotspot.centerX;
+    const dy = from.y - hotspot.centerY;
+    const len = Math.hypot(dx, dy);
+    if (len === 0) return { x: hotspot.centerX, y: hotspot.centerY + hotspot.radius };
+    return {
+      x: hotspot.centerX + (dx / len) * hotspot.radius,
+      y: hotspot.centerY + (dy / len) * hotspot.radius,
+    };
+  }
+  const pts = hotspot.points;
+  if (pts.length === 0) return { x: hotspot.centerX, y: hotspot.centerY };
+  let best = pts[0]!;
+  let bestDist = Infinity;
+  for (let i = 0; i < pts.length; i += 1) {
+    const c = nearestPointOnSegment(from, pts[i]!, pts[(i + 1) % pts.length]!);
+    const d = Math.hypot(c.x - from.x, c.y - from.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+/** Hover information pushed to hosts (status bars, cursor labels). */
+export interface HoverInteractionInfo {
+  hotspotId: string;
+  hotspotName: string;
+  verb: InteractionVerb;
+  /** Full label such as `Open Door`. */
+  label: string;
+  cursorKind: CursorKind;
+}
+
 /** Parses a `#RRGGBB` string into a Phaser-friendly 0xRRGGBB number. */
 export function hexToNumber(hex: string): number {
   const parsed = Number.parseInt(hex.replace('#', ''), 16);
@@ -378,6 +473,16 @@ export function hexToNumber(hex: string): number {
 export interface RuntimeCallbacks {
   /** Fired when a placed character finishes walking to its target. */
   onCharacterArrived?: (characterName: string, instanceId: string) => void;
+  /** Hover changed over an interactive hotspot (Phase 04); null = none. */
+  onHoverInteraction?: (info: HoverInteractionInfo | null) => void;
+  /** A response fired a named game event. */
+  onGameEvent?: (name: string, payload: string) => void;
+  /** A response requested a dialog (dialog system arrives in a later phase). */
+  onDialogRequest?: (dialogId: string) => void;
+  /** A response asked to enter another scene; hosts switch via setScene. */
+  onSceneTransition?: (sceneId: string) => void;
+  /** A response requested a named sound (hosts decide how to play it). */
+  onSound?: (name: string) => void;
   onStateChange?: (state: RuntimeState) => void;
   onLog?: (level: 'info' | 'warn' | 'error', message: string) => void;
   onError?: (error: AppError) => void;

@@ -4,10 +4,12 @@ export {
   hexToNumber,
   hotspotAnchor,
   hotspotAt,
+  interactionPoint,
   spriteTextureKey,
   toRenderModel,
 } from './types.js';
 export type {
+  HoverInteractionInfo,
   RenderBackgroundModel,
   RenderCharacterAnimationModel,
   RenderCharacterModel,

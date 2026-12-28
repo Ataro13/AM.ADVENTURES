@@ -272,3 +272,19 @@ body {
     border-top: 1px solid var(--border);
   }
 }
+
+.runtime-hover-chip {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: #ffd400;
+  color: #0b0b0d;
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}

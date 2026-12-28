@@ -501,6 +501,8 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
                   <span className="explorer__item-label">{hotspot.name}</span>
                   <span className="explorer__item-meta">
                     {hotspot.shape} · p{hotspot.priority}
+                    {hotspot.interactions.length > 0 ? ` · ${hotspot.interactions.length} act` : ''}
+                    {hotspot.state ? ` · ${hotspot.state}` : ''}
                   </span>
                 </button>
                 <button

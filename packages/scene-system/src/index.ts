@@ -77,3 +77,12 @@ export {
   snapValue,
 } from './geometry.js';
 export type { PolygonBounds } from './geometry.js';
+
+/** Interaction actions embedded in hotspots (defined in interaction-system). */
+export type {
+  CursorKind,
+  InteractionAction,
+  InteractionCondition,
+  InteractionResponse,
+  InteractionVerb,
+} from '@am-adventure/interaction-system';
