@@ -303,7 +303,10 @@ test('phase 03: character manager, character editor, placement and runtime click
   expect(box).not.toBeNull();
   await page.mouse.click(box!.x + box!.width * 0.7, box!.y + box!.height * 0.83);
   await expect(consolePanel.getByText(/started walking to/)).toBeVisible({ timeout: 10000 });
-  await expect(consolePanel.getByText(/arrived at/)).toBeVisible({ timeout: 15000 });
+  // Generous timeout: at 60fps the walk takes seconds, but headless
+  // software rendering can run ~10fps, where the runtime's dt clamp makes
+  // the walk run in slow motion (observed ~12-20s wall-clock in sandbox).
+  await expect(consolePanel.getByText(/arrived at/)).toBeVisible({ timeout: 45000 });
 
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
 });
