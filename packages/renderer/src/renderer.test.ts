@@ -9,7 +9,13 @@ import {
   getLayerByKind,
 } from '@am-adventure/scene-system';
 import { PhaserRuntime } from './PhaserRuntime.js';
-import { backgroundTextureKey, hexToNumber, toRenderModel } from './types.js';
+import {
+  PARALLAX_MAX_SHIFT_PX,
+  backgroundTextureKey,
+  hexToNumber,
+  parallaxOffset,
+  toRenderModel,
+} from './types.js';
 
 describe('toRenderModel', () => {
   it('maps scene documents to a plain render model', () => {
@@ -117,6 +123,38 @@ describe('backgroundTextureKey', () => {
     expect(a).toBe(b);
     expect(a).not.toBe(c);
     expect(a).toContain('bg_1');
+  });
+});
+
+describe('parallaxOffset (Block 0)', () => {
+  it('factor 0 and scene center both mean no shift', () => {
+    expect(parallaxOffset(0, { x: 800, y: 600 }, 800, 600)).toEqual({ x: 0, y: 0 });
+    expect(parallaxOffset(1, { x: 400, y: 300 }, 800, 600)).toEqual({ x: 0, y: 0 });
+    expect(parallaxOffset(2, { x: 0, y: 0 }, 0, 0)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('shifts opposite to the player, scaled by the factor', () => {
+    // Player at the right-middle edge: layer drifts left by the full shift.
+    expect(parallaxOffset(1, { x: 800, y: 300 }, 800, 600)).toEqual({
+      x: -PARALLAX_MAX_SHIFT_PX,
+      y: 0,
+    });
+    // Player at the top-left corner with factor 2: double shift, both axes.
+    expect(parallaxOffset(2, { x: 0, y: 0 }, 800, 600)).toEqual({
+      x: 2 * PARALLAX_MAX_SHIFT_PX,
+      y: 2 * PARALLAX_MAX_SHIFT_PX,
+    });
+    // Half-way position gives half the shift.
+    const half = parallaxOffset(0.5, { x: 800, y: 600 }, 800, 600);
+    expect(half.x).toBeCloseTo(-0.5 * PARALLAX_MAX_SHIFT_PX);
+    expect(half.y).toBeCloseTo(-0.5 * PARALLAX_MAX_SHIFT_PX);
+  });
+
+  it('clamps focus positions outside the scene', () => {
+    expect(parallaxOffset(1, { x: 99999, y: -99999 }, 800, 600)).toEqual({
+      x: -PARALLAX_MAX_SHIFT_PX,
+      y: PARALLAX_MAX_SHIFT_PX,
+    });
   });
 });
 

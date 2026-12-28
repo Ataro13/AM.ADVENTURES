@@ -784,14 +784,14 @@ export function Inspector({ project, scene }: InspectorProps) {
           <SliderField
             label="Parallax factor"
             value={background.parallaxFactor}
-            min={-1}
-            max={1}
-            step={0.01}
+            min={0}
+            max={2}
+            step={0.05}
             onCommit={(parallaxFactor) => state.updateBackground(background.id, { parallaxFactor })}
           />
           <p className="inspector__hint">
-            Parallax factor is stored per background layer and used by the runtime camera in a later
-            phase; 0 = fixed to the scene.
+            The layer drifts opposite to the player character as they move across the scene (0 =
+            fixed to the scene, 1 = full shift, 2 = double shift).
           </p>
           <CheckboxField
             label="Visible"

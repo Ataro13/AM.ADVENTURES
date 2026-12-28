@@ -62,8 +62,10 @@ import {
   hotspotAnchor,
   hotspotAt,
   interactionPoint,
+  parallaxOffset,
   toRenderModel,
 } from './types.js';
+import { PARALLAX_SMOOTHING } from './types.js';
 import type {
   HoverInteractionInfo,
   DialogueRuntimeData,
@@ -101,6 +103,13 @@ interface CharacterRuntime {
   /** Phase 04: speech bubble + its hide timestamp (scene time ms). */
   bubble: Phaser.GameObjects.Text | null;
   bubbleUntil: number;
+}
+
+interface ParallaxEntry {
+  target: { x: number; y: number; setPosition(x: number, y: number): unknown };
+  baseX: number;
+  baseY: number;
+  factor: number;
 }
 
 interface ResponseRun {
@@ -324,6 +333,7 @@ export class PhaserRuntime {
     let sceneInstance: Phaser.Scene | null = null;
     const loadingTextures = new Set<string>();
     const charRuntimes = new Map<string, CharacterRuntime>();
+    const parallaxEntries: ParallaxEntry[] = [];
     // Phase 04 interaction session state (persists across scene switches
     // within one play session; recreated on every fresh mount).
     const interactionStates = new Map<string, string>();
@@ -1261,6 +1271,31 @@ export class PhaserRuntime {
       }
     };
 
+    const tickParallax = (): void => {
+      if (parallaxEntries.length === 0) {
+        return;
+      }
+      const player = playerRuntime();
+      if (!player) {
+        return;
+      }
+      const model = modelRef.current;
+      for (const entry of parallaxEntries) {
+        const shift = parallaxOffset(
+          entry.factor,
+          player.movement.position,
+          model.width,
+          model.height,
+        );
+        const targetX = entry.baseX + shift.x;
+        const targetY = entry.baseY + shift.y;
+        entry.target.setPosition(
+          entry.target.x + (targetX - entry.target.x) * PARALLAX_SMOOTHING,
+          entry.target.y + (targetY - entry.target.y) * PARALLAX_SMOOTHING,
+        );
+      }
+    };
+
     const tickCharacters = (time: number, deltaMs: number): void => {
       const dt = Math.min(0.05, deltaMs / 1000);
       for (const rt of charRuntimes.values()) {
@@ -1502,6 +1537,7 @@ export class PhaserRuntime {
       // Clear previous draw: Phaser `children.removeAll(true)` destroys them.
       phaserScene.children.removeAll(true);
       charRuntimes.clear();
+      parallaxEntries.length = 0;
       entityObjects.clear();
       // Phase 04: seed authored states once per play session.
       for (const entity of modelRef.current.entities) {
@@ -1537,15 +1573,16 @@ export class PhaserRuntime {
         const centerX = model.width / 2 + bg.offsetX;
         const centerY = model.height / 2 + bg.offsetY;
         const key = backgroundTextureKey(bg.id, bg.image.dataUrl);
+        let created: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle;
         if (phaserScene.textures.exists(key)) {
-          phaserScene.add
+          created = phaserScene.add
             .image(centerX, centerY, key)
             .setScale(bg.scale)
             .setAlpha(bg.opacity)
             .setDepth(depth);
         } else {
           ensureBackgroundTexture(phaserScene, key, bg.image.dataUrl);
-          phaserScene.add
+          created = phaserScene.add
             .rectangle(
               centerX,
               centerY,
@@ -1555,6 +1592,14 @@ export class PhaserRuntime {
               0.5,
             )
             .setDepth(depth);
+        }
+        if (bg.parallaxFactor > 0) {
+          parallaxEntries.push({
+            target: created,
+            baseX: centerX,
+            baseY: centerY,
+            factor: bg.parallaxFactor,
+          });
         }
       }
 
@@ -1855,6 +1900,7 @@ export class PhaserRuntime {
 
       override update(time: number, delta: number): void {
         tickCharacters(time, delta);
+        tickParallax();
       }
     }
 

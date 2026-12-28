@@ -624,3 +624,35 @@ test('phase 06: dialogue graph editor + preview, runtime rope branch, persist', 
 
   expect(errors).toEqual([]);
 });
+
+test('block 00: narrow viewport (<900px) stacks panels without horizontal overflow', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await createProject(page, 'Narrow Layout');
+
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
+
+  // Workbench must switch to the stacked (column) layout below 900px.
+  const direction = await page
+    .locator('.workbench')
+    .evaluate((el) => getComputedStyle(el).flexDirection);
+  expect(direction).toBe('column');
+
+  // Canvas stays reachable and sized sanely; inspector still exists below it.
+  const canvas = page.getByLabel(/Scene .* editor canvas/);
+  await expect(canvas).toBeVisible();
+  const canvasBox = await canvas.boundingBox();
+  expect(canvasBox).not.toBeNull();
+  expect(canvasBox!.width).toBeLessThanOrEqual(800);
+  await expect(page.getByLabel('Inspector')).toBeAttached();
+
+  await page.screenshot({ path: 'docs/screenshots/block00-narrow-800x600.png' });
+  expect(errors).toEqual([]);
+});

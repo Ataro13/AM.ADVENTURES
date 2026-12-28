@@ -60,6 +60,37 @@ export interface RenderBackgroundModel {
   image: { dataUrl: string; width: number; height: number } | null;
 }
 
+/**
+ * Parallax (Block 0 fix). Scenes are fixed-size single screens (no camera
+ * scrolling in this genre), so a background layer with `parallaxFactor > 0`
+ * drifts opposite to the player character's position relative to the scene
+ * center: factor 0 = locked to the scene, 1 = full shift, 2 = double shift.
+ * The shift is clamped to +/-PARALLAX_MAX_SHIFT_PX * factor pixels.
+ */
+export const PARALLAX_MAX_SHIFT_PX = 32;
+/** Per-frame smoothing applied by the runtime when chasing the target shift. */
+export const PARALLAX_SMOOTHING = 0.12;
+
+export function parallaxOffset(
+  factor: number,
+  focus: Vec2,
+  sceneWidth: number,
+  sceneHeight: number,
+): Vec2 {
+  const normalized = (value: number, center: number, half: number): number => {
+    if (half <= 0) return 0;
+    const n = (value - center) / half;
+    return Math.max(-1, Math.min(1, n));
+  };
+  const clean = (value: number): number => (value === 0 ? 0 : value);
+  return {
+    x: clean(-normalized(focus.x, sceneWidth / 2, sceneWidth / 2) * factor * PARALLAX_MAX_SHIFT_PX),
+    y: clean(
+      -normalized(focus.y, sceneHeight / 2, sceneHeight / 2) * factor * PARALLAX_MAX_SHIFT_PX,
+    ),
+  };
+}
+
 export interface RenderHotspotModel {
   id: string;
   name: string;

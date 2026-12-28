@@ -1,0 +1,64 @@
+# AM.ADVENTURE — Roadmap по блокам (из GAP-ANALYSIS)
+
+Источник: `docs/GAP-ANALYSIS.md` (спецификация vs код на коммите `18b2f4f`).
+Каждый блок: реализация → гейты (format/typecheck/lint/vitest/build/E2E по
+релевантности) → коммит → отчёт. Статусы ниже обновляются по мере работы.
+
+## Блоки
+
+- [x] **Block 0 — P01-долг + фикс параллакса.** CSP в Tauri, фирменная
+      иконка, E2E <900px + адаптация раскладки, параллакс в рантайме
+      (модель: дрейф против позиции игрока, `parallaxOffset`), hex→токены
+      в CSS фазы 06, ESLint dependency boundaries, обновлён
+      `ARCHITECTURE.md`, созданы `ROADMAP.md` + `KNOWN-LIMITATIONS.md`.
+      Критерий «Windows-сборка реально запущена» — **NOT TESTED** в этой
+      среде (нет Rust/Windows); снятие NOT TESTED требует Windows-машины/CI.
+- [ ] **Block 1 — ADR формата проекта и ассетов.** DECISIONS.md +
+      PROJECT-FORMAT.md: single-file vs папка, asset registry (ID+hash),
+      `apps/player`, модель параллакса (зафиксирована в Block 0).
+- [ ] **Block 2 — Asset System + Asset Browser.** Пакет `asset-system`:
+      реестр с ID/hash/метаданными, поиск/теги/превью/usage в редакторе,
+      relink missing, дедупликация. Критерий: ассеты ссылаются по ID,
+      битые ссылки видны.
+- [ ] **Block 3 — Audio System.** Пакет `audio-system` + WebAudio:
+      шины music/SFX/voice/ambience, loop/fade/volume/mute; подключение
+      существующих имён звуков и voice-полей диалогов (VO per locale).
+- [ ] **Block 4 — Visual Logic Engine (ядро).** Пакет `event-system`:
+      типизированные узлы (Events/Conditions/Actions/Flow/Data),
+      переменные, подграфы, валидация графа, интерпретатор с trace.
+      Критерий: пазл целиком в Visual Logic в standalone runtime
+      (графический редактор графов — следующий шаг внутри блока).
+- [ ] **Block 5 — TypeScript Scripting.** Сначала контракт
+      `scripting-api` (домены, lifecycle, interop с VL), затем Monaco +
+      Script Browser, компилятор без eval, module registry, source maps,
+      диагностика в редакторе. Критерий: TS-механика ↔ граф ↔ событие.
+- [ ] **Block 6 — Project Validator + Diagnostics.** Панель
+      Error/Warning/Info со ссылками на ресурс: битые ссылки, дубли ID,
+      missing translations, невалидные графы/скрипты. (Подтянут раньше
+      по зависимостям экспорта.)
+- [ ] **Block 7 — Puzzle & Quest.** Стадии, objective-деревья, скрытые
+      цели, награды поверх VL/скриптов.
+- [ ] **Block 8 — Cutscene & Timeline Studio.** Треки/ключевые кадры/
+      маркеры, параллельность, skip/cancel, preview.
+- [ ] **Block 9 — UI Editor и темы рантайма.** Проектные интерфейсы
+      (меню/инвентарь/диалоги): anchors, themes, локализация.
+- [ ] **Block 10 — Game Save System.** Слоты manual/auto/quick,
+      метаданные+скриншот, миграции сейвов, backup/quarantine.
+- [ ] **Block 11 — Export Pipeline.** HTML5-экспортёр + manifest +
+      smoke-тест; затем ADR на `apps/player` и Windows standalone
+      (реальная сборка на Windows, инсталлятор после проверки).
+- [ ] **Block 12 — Debugger/Profiler (полный).** FPS/frame-time,
+      инспекторы состояния, event history, graph trace, breakpoints.
+- [ ] **Block 13 — Workspace & Design hardening (P15 + §19).**
+      Resizable/dockable панели с персистом, preferences, command
+      palette, shortcuts screen, zoom/rulers сцены, minimap графов,
+      UI Kit страница, `docs/design/*`.
+- [ ] **Block 14 — Plugin SDK.** Манифест, права, extension points —
+      после стабилизации scripting API.
+- [ ] **Block 15 — Golden sample + Release 1.0.** Демо растёт до
+      `examples/the-lost-mechanism`; релиз после прохождения
+      экспортированной sample-игры.
+
+Попутно на каждом блоке: документация из §14 по мере появления систем
+(`VISUAL-LOGIC.md`, `SCRIPTING-API.md`, `EXPORT-*.md` и т.д.),
+`KNOWN-LIMITATIONS.md` ведётся непрерывно.

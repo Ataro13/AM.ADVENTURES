@@ -121,9 +121,9 @@ export const SceneBackgroundSchema = z.object({
   /** Offset of the image center from the scene center, in scene pixels. */
   offset: Vec2Schema.default({ x: 0, y: 0 }),
   /**
-   * Parallax factor 0..2. The editor preview shifts the layer by
-   * `previewPan * factor`; gameplay camera scrolling arrives with the
-   * character/navigation phase, the factor persists in the file.
+   * Parallax factor 0..2 (Block 0: runtime implements it). The layer drifts
+   * opposite to the player character's offset from the scene center,
+   * scaled by this factor (see `parallaxOffset` in the renderer); 0 = fixed.
    */
   parallaxFactor: z.number().min(0).max(2).default(0),
   image: SceneImageSchema.nullable().default(null),

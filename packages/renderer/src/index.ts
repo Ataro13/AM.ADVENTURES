@@ -5,9 +5,11 @@ export {
   hotspotAnchor,
   hotspotAt,
   interactionPoint,
+  parallaxOffset,
   spriteTextureKey,
   toRenderModel,
 } from './types.js';
+export { PARALLAX_MAX_SHIFT_PX, PARALLAX_SMOOTHING } from './types.js';
 export type {
   DialogueRuntimeData,
   DialogueSnapshot,

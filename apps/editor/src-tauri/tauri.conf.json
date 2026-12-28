@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "AM.ADVENTURE — AM.GAMES",
+        "title": "AM.ADVENTURE \u2014 AM.GAMES",
         "width": 1400,
         "height": 900,
         "minWidth": 1024,
@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost ws://localhost:5173; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     }
   },
   "bundle": {
@@ -32,7 +32,7 @@
     "targets": "all",
     "category": "DeveloperTool",
     "shortDescription": "AM.ADVENTURE Editor by AM.GAMES",
-    "longDescription": "Desktop editor for creating 2D point & click adventure games. Phase 02: layered scene editor with backgrounds, hotspots and walkable areas, plus the Phaser runtime.",
+    "longDescription": "Desktop editor for creating 2D point & click adventure games: layered scene editor, characters and navigation, interactions, inventory, dialogue graphs, and the Phaser runtime.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
