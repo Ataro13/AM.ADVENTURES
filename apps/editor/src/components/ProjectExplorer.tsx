@@ -25,11 +25,13 @@ import {
 } from '@am-adventure/ui-components';
 import type { ComponentType } from 'react';
 import type { IconProps } from '@am-adventure/ui-components';
+import { summarizeValidation, validateProjectDetailed } from '@am-adventure/project-system';
 import type { Project } from '@am-adventure/project-system';
 import type { BackgroundLayerKind, EntityKind, Scene } from '@am-adventure/scene-system';
 import { clipForKind } from '@am-adventure/character-system';
 import { useEditorStore } from '../store/editorStore.js';
 import { AssetBrowser } from './AssetBrowser.js';
+import { ValidatorDialog } from './ValidatorDialog.js';
 
 interface ProjectExplorerProps {
   project: Project;
@@ -56,6 +58,8 @@ const BACKGROUND_KINDS: Array<{ kind: BackgroundLayerKind; label: string }> = [
  */
 export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) {
   const [assetBrowserOpen, setAssetBrowserOpen] = useState(false);
+  const [validatorOpen, setValidatorOpen] = useState(false);
+  const validationSummary = summarizeValidation(validateProjectDetailed(project));
   const selectedEntityIds = useEditorStore((s) => s.selectedEntityIds);
   const selectedHotspotId = useEditorStore((s) => s.selectedHotspotId);
   const selectedWalkAreaId = useEditorStore((s) => s.selectedWalkAreaId);
@@ -99,6 +103,29 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
         <div className="explorer__project-meta">
           {project.scenes.length} scene{project.scenes.length === 1 ? '' : 's'} · format v
           {project.formatVersion}
+        </div>
+        <div className="explorer__project-validate">
+          <Button
+            small
+            variant="ghost"
+            onClick={() => setValidatorOpen(true)}
+            title="Run semantic validation (translations, audio, graphs, reachability)"
+            aria-label="Open project validator"
+          >
+            Validator
+          </Button>
+          <span
+            className={
+              validationSummary.errors > 0
+                ? 'explorer__validate-summary explorer__validate-summary--error'
+                : validationSummary.warnings > 0
+                  ? 'explorer__validate-summary explorer__validate-summary--warning'
+                  : 'explorer__validate-summary'
+            }
+          >
+            {validationSummary.errors} error{validationSummary.errors === 1 ? '' : 's'} ·{' '}
+            {validationSummary.warnings} warning{validationSummary.warnings === 1 ? '' : 's'}
+          </span>
         </div>
       </div>
 
@@ -1100,6 +1127,9 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
 
       {assetBrowserOpen ? (
         <AssetBrowser project={project} onClose={() => setAssetBrowserOpen(false)} />
+      ) : null}
+      {validatorOpen ? (
+        <ValidatorDialog project={project} onClose={() => setValidatorOpen(false)} />
       ) : null}
 
       <div className="explorer__section explorer__spawn">

@@ -6,6 +6,12 @@ export {
   ProjectSettingsSchema,
 } from './schema.js';
 export { backfillAssets, collectEmbeddedAssetCandidates, countAssetUsage } from './assets.js';
+export { summarizeValidation, validateProjectDetailed } from './validate.js';
+export type {
+  ProjectIssueSeverity,
+  ProjectValidationIssue,
+  ProjectValidationSummary,
+} from './validate.js';
 export type { EngineCompatibility, Project, ProjectSettings } from './schema.js';
 export { DEFAULT_PROJECT_SETTINGS, createProject, nowIso, touchProject } from './defaults.js';
 export { migrateProject } from './migrate.js';

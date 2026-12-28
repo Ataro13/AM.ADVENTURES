@@ -42,10 +42,12 @@
       `scripting-api` (домены, lifecycle, interop с VL), затем Monaco +
       Script Browser, компилятор без eval, module registry, source maps,
       диагностика в редакторе. Критерий: TS-механика ↔ граф ↔ событие.
-- [ ] **Block 6 — Project Validator + Diagnostics.** Панель
-      Error/Warning/Info со ссылками на ресурс: битые ссылки, дубли ID,
-      missing translations, невалидные графы/скрипты. (Подтянут раньше
-      по зависимостям экспорта.)
+- [x] **Block 6 — Project Validator + Diagnostics.** Панель
+      Error/Warning/Info со ссылками на ресурс: missing translations
+      (error для default locale), missing/silent audio cues, дубли
+      ассетов по hash, достижимость сцен, VL-графовые issues, дубли
+      имён. Кнопка Go to ведёт в сцену/диалог/граф. (Подтянут раньше
+      по зависимостям экспорта; скриптовые проверки — после Block 5.)
 - [ ] **Block 7 — Puzzle & Quest.** Стадии, objective-деревья, скрытые
       цели, награды поверх VL/скриптов.
 - [ ] **Block 8 — Cutscene & Timeline Studio.** Треки/ключевые кадры/

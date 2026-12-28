@@ -790,3 +790,40 @@ test('block 04: visual logic — demo graph editor preview + runtime door event'
 
   expect(errors).toEqual([]);
 });
+
+test('block 06: validator — summary, broken graph issue, go-to navigation', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await createProject(page, 'Validator E2E');
+
+  const explorer = page.getByLabel('Project explorer');
+  await expect(explorer.getByText('0 errors', { exact: false }).first()).toBeVisible();
+
+  // Break the demo graph: add an action node whose start-dialogue target
+  // does not exist (validator should flag missing-dialogue).
+  await explorer.getByRole('button', { name: /Door latch \(Visual Logic\)/ }).click();
+  const vlEditor = page.getByRole('dialog', { name: 'Visual Logic editor' });
+  await expect(vlEditor).toBeVisible();
+  await vlEditor.getByRole('button', { name: 'Add action node' }).click();
+  const actionSelects = vlEditor.getByLabel(/Action type for node/);
+  await expect(actionSelects).toHaveCount(3);
+  await actionSelects.last().selectOption('start-dialogue');
+  await vlEditor.getByRole('button', { name: 'Close visual logic editor' }).click();
+
+  await explorer.getByRole('button', { name: 'Open project validator' }).click();
+  const validator = page.getByRole('dialog', { name: 'Project validator' });
+  await expect(validator).toBeVisible();
+  await expect(validator.getByText(/\d+ errors? · \d+ warnings?/)).toBeVisible();
+  await expect(validator.getByText(/missing-dialogue/)).toBeVisible({ timeout: 10000 });
+  await page.screenshot({ path: 'docs/screenshots/block06-validator.png' });
+
+  // Go-to navigates back into the offending graph editor.
+  await validator.getByRole('button', { name: 'Go to' }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Visual Logic editor' })).toBeVisible({
+    timeout: 10000,
+  });
+  await page.getByRole('button', { name: 'Close visual logic editor' }).click();
+
+  expect(errors).toEqual([]);
+});
