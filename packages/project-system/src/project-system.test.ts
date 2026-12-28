@@ -7,10 +7,10 @@ import { LocalStorageProjectStorage, MemoryProjectStorage } from './storage.js';
 import { MemoryRecentProjectsStore, addToRecentList } from './recent.js';
 
 describe('createProject (Phase 02 demo room)', () => {
-  it('creates a valid v3 project with the starter scene active', () => {
+  it('creates a valid v4 project with the starter scene active', () => {
     const project = createProject('Lost Mechanism');
     expect(ProjectSchema.parse(project)).toEqual(project);
-    expect(project.formatVersion).toBe(3);
+    expect(project.formatVersion).toBe(4);
     expect(project.scenes).toHaveLength(2); // Main Scene + Street (Phase 04)
     expect(project.activeSceneId).toBe(project.scenes[0]?.id);
   });
@@ -120,7 +120,7 @@ describe('serialize / parse round-trip', () => {
     const serialized = serializeProject(project);
     expect(serialized.ok).toBe(true);
     if (!serialized.ok) return;
-    expect(serialized.value).toContain('"formatVersion": 3');
+    expect(serialized.value).toContain('"formatVersion": 4');
     const parsed = parseProjectJson(serialized.value);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
@@ -188,7 +188,7 @@ describe('migrations', () => {
     const migrated = migrateProject(v1);
     expect(migrated.ok).toBe(true);
     if (migrated.ok) {
-      expect(migrated.value.formatVersion).toBe(3);
+      expect(migrated.value.formatVersion).toBe(4);
       expect(migrated.value.characters).toEqual([]);
       expect(migrated.value.scenes[0]?.characters).toEqual([]);
       const scene = migrated.value.scenes[0]!;
@@ -219,7 +219,7 @@ describe('migrations', () => {
     const migrated = migrateProject(v0);
     expect(migrated.ok).toBe(true);
     if (migrated.ok) {
-      expect(migrated.value.formatVersion).toBe(3);
+      expect(migrated.value.formatVersion).toBe(4);
       expect(migrated.value.characters).toEqual([]);
       expect(migrated.value.scenes[0]?.characters).toEqual([]);
       expect(migrated.value.activeSceneId).toBe('scene_old');
@@ -249,11 +249,40 @@ describe('migrations', () => {
     const migrated = migrateProject(v2);
     expect(migrated.ok).toBe(true);
     if (migrated.ok) {
-      expect(migrated.value.formatVersion).toBe(3);
+      expect(migrated.value.formatVersion).toBe(4);
       expect(migrated.value.characters).toEqual([]);
       expect(migrated.value.scenes[0]?.characters).toEqual([]);
       expect(migrated.value.scenes[0]?.layers.length).toBe(7);
     }
+  });
+
+  it('upgrades a v3 document to v4 backfilling the asset registry (Block 2)', () => {
+    const v3 = { ...createProject('Three'), formatVersion: 3 } as Record<string, unknown>;
+    const stripped = { ...v3 };
+    delete stripped['assets'];
+    delete stripped['engineCompatibility'];
+    const migrated = migrateProject(stripped);
+    expect(migrated.ok).toBe(true);
+    if (migrated.ok) {
+      expect(migrated.value.formatVersion).toBe(4);
+      expect(migrated.value.engineCompatibility.minRuntimeVersion).toBe('0.1.0');
+      // Demo embeds several distinct payloads (background, sheets, icons).
+      expect(migrated.value.assets.length).toBeGreaterThanOrEqual(3);
+      const hashes = migrated.value.assets.map((a) => a.hash);
+      expect(new Set(hashes).size).toBe(hashes.length);
+      expect(migrated.value.assets.every((a) => a.dataUrl?.startsWith('data:'))).toBe(true);
+    }
+    // createProject itself ships a backfilled registry.
+    const fresh = createProject('Fresh');
+    expect(fresh.assets.length).toBeGreaterThanOrEqual(3);
+    expect(fresh.assets.some((a) => a.tags.includes('background'))).toBe(true);
+  });
+
+  it('rejects a v4 document with duplicate asset ids', () => {
+    const project = createProject('Dupe Assets');
+    const dupe = { ...project.assets[0]!, name: 'copy.png' };
+    const parsed = ProjectSchema.safeParse({ ...project, assets: [project.assets[0], dupe] });
+    expect(parsed.success).toBe(false);
   });
 
   it('rejects documents from a newer format version', () => {

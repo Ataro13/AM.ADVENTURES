@@ -14,6 +14,7 @@
     "tauri:build": "tauri build"
   },
   "dependencies": {
+    "@am-adventure/asset-system": "workspace:*",
     "@am-adventure/character-system": "workspace:*",
     "@am-adventure/core": "workspace:*",
     "@am-adventure/dialogue-system": "workspace:*",

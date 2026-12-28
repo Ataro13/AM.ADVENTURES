@@ -41,6 +41,9 @@ importers:
 
   apps/editor:
     dependencies:
+      '@am-adventure/asset-system':
+        specifier: workspace:*
+        version: link:../../packages/asset-system
       '@am-adventure/character-system':
         specifier: workspace:*
         version: link:../../packages/character-system
@@ -167,6 +170,22 @@ importers:
         specifier: ^3.0.5
         version: 3.2.7
 
+  packages/asset-system:
+    dependencies:
+      '@am-adventure/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.5
+        version: 3.2.7
+
   packages/character-system:
     dependencies:
       '@am-adventure/core':
@@ -251,6 +270,9 @@ importers:
 
   packages/project-system:
     dependencies:
+      '@am-adventure/asset-system':
+        specifier: workspace:*
+        version: link:../asset-system
       '@am-adventure/character-system':
         specifier: workspace:*
         version: link:../character-system

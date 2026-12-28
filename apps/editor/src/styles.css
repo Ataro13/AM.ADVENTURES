@@ -2921,3 +2921,217 @@ input[type='color'] {
 .dialogue-editor .dialogue-editor__header input.dialogue-editor__locale-input {
   width: 72px;
 }
+
+/* ------------------------------------------------------- asset browser (Block 2) */
+
+.asset-browser__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.asset-browser {
+  width: min(880px, 92vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.asset-browser__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+
+.asset-browser__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.asset-browser__header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.asset-browser__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.asset-browser__close:hover {
+  color: var(--text);
+  border-color: var(--yellow);
+}
+
+.asset-browser__toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.asset-browser__search,
+.asset-browser__kind {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.asset-browser__search {
+  flex: 1;
+}
+
+.asset-browser__search input,
+.asset-browser__kind select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.asset-browser__error {
+  margin: 10px 16px 0;
+  color: var(--error);
+  font-size: 12px;
+}
+
+.asset-browser__empty {
+  margin: 0;
+  padding: 20px 16px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.asset-browser__list {
+  margin: 0;
+  padding: 8px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.asset-browser__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+.asset-browser__row:hover {
+  background: var(--elevated);
+  border-color: var(--border-soft);
+}
+
+.asset-browser__thumb {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+
+.asset-browser__thumb--kind {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--yellow);
+}
+
+.asset-browser__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.asset-browser__name {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 1px 2px;
+  border-radius: 4px;
+}
+
+.asset-browser__name:focus {
+  outline: 1px solid var(--yellow);
+  background: var(--bg-input);
+}
+
+.asset-browser__meta {
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.asset-browser__missing {
+  color: var(--warning);
+  font-weight: 700;
+}
+
+.asset-browser__remove {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.asset-browser__remove:hover:not(:disabled) {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.asset-browser__remove:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

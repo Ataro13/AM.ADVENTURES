@@ -38,7 +38,8 @@ import {
   createWalkObstacle,
 } from '@am-adventure/scene-system';
 import type { Project, ProjectSettings } from './schema.js';
-import { PROJECT_FORMAT_VERSION } from './schema.js';
+import { MIN_RUNTIME_VERSION, PROJECT_FORMAT_VERSION } from './schema.js';
+import { backfillAssets } from './assets.js';
 import {
   DEMO_BACKGROUND_DATA_URL,
   DEMO_BACKGROUND_HEIGHT,
@@ -699,7 +700,7 @@ export function createProject(
   });
 
   const timestamp = nowIso();
-  return {
+  const base = {
     id: createId('project'),
     name: name.trim() || 'Untitled Adventure',
     formatVersion: PROJECT_FORMAT_VERSION,
@@ -733,6 +734,11 @@ export function createProject(
     combinations: [grapplingRecipe],
     inventory: createInventoryState(),
     inventoryUi: createInventoryUiSettings(),
+  };
+  return {
+    ...base,
+    assets: backfillAssets(base),
+    engineCompatibility: { minRuntimeVersion: MIN_RUNTIME_VERSION },
   };
 }
 

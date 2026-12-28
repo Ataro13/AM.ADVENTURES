@@ -449,7 +449,7 @@ describe('editor store — open from text', () => {
     expect(store.getState().openProjectFromText(v1Text)).toBe(true);
     await flush();
     const scene = getActiveScene(store.getState().project!);
-    expect(store.getState().project?.formatVersion).toBe(3);
+    expect(store.getState().project?.formatVersion).toBe(4);
     expect(scene.layers).toHaveLength(7);
     expect(scene.backgrounds).toHaveLength(1);
   });
@@ -629,5 +629,49 @@ describe('editor store — Phase 06 dialogues', () => {
     await store.getState().newProject('Locale', {});
     store.getState().setProjectLocale('fr');
     expect(store.getState().project!.locale).toBe('fr');
+  });
+});
+
+describe('editor store — Block 2 asset registry', () => {
+  const TINY =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+  it('demo projects ship a backfilled registry; re-registering adds nothing', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Assets Demo', {});
+    const before = store.getState().project!.assets.length;
+    expect(before).toBeGreaterThanOrEqual(3);
+    store.getState().registerEmbeddedAssets();
+    expect(store.getState().project!.assets.length).toBe(before);
+  });
+
+  it('imports, deduplicates, renames and removes unused assets', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Assets CRUD', {});
+    const state = () => store.getState();
+
+    state().importAsset({ name: 'dot.png', dataUrl: TINY });
+    const imported = state().project!.assets.find((a) => a.name === 'dot.png')!;
+    expect(imported).toBeDefined();
+    expect(imported.kind).toBe('image');
+
+    // Same payload again: deduplicated, still one row.
+    state().importAsset({ name: 'dot-copy.png', dataUrl: TINY });
+    expect(state().project!.assets.filter((a) => a.hash === imported.hash)).toHaveLength(1);
+
+    state().renameAsset(imported.id, 'pixel.png');
+    expect(state().project!.assets.find((a) => a.id === imported.id)?.name).toBe('pixel.png');
+
+    state().removeAsset(imported.id);
+    expect(state().project!.assets.some((a) => a.id === imported.id)).toBe(false);
+  });
+
+  it('refuses to remove an asset still used by an embedded slot', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Assets Guard', {});
+    const used = store.getState().project!.assets.find((a) => a.tags.includes('background'))!;
+    expect(used).toBeDefined();
+    store.getState().removeAsset(used.id);
+    expect(store.getState().project!.assets.some((a) => a.id === used.id)).toBe(true);
   });
 });

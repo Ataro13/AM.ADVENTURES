@@ -18,10 +18,13 @@
       одним файлом (папка — на экспорте), asset registry с hash,
       `apps/player` отложен до Block 11, параллакс = игрок-якорь,
       скриптинг без eval.
-- [ ] **Block 2 — Asset System + Asset Browser.** Пакет `asset-system`:
-      реестр с ID/hash/метаданными, поиск/теги/превью/usage в редакторе,
-      relink missing, дедупликация. Критерий: ассеты ссылаются по ID,
-      битые ссылки видны.
+- [x] **Block 2 — Asset System + Asset Browser.** Пакет `asset-system`
+      (реестр ID/hash/метаданные, дедупликация), формат **v4** с backfill
+      при миграции, Asset Browser в редакторе (поиск/фильтр по kind/
+      превью/usage/missing, импорт файлов, register embedded, rename,
+      запрет удаления используемых). PARTIAL по ADR-002: слоты пока несут
+      встроенные payload'ы, ссылки по `assetId` мигрируют поэтапно;
+      relink missing — когда появятся missing-ассеты из импорта.
 - [ ] **Block 3 — Audio System.** Пакет `audio-system` + WebAudio:
       шины music/SFX/voice/ambience, loop/fade/volume/mute; подключение
       существующих имён звуков и voice-полей диалогов (VO per locale).

@@ -10,6 +10,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   FilePlusIcon,
+  FolderOpenIcon,
   LayersIcon,
   LockIcon,
   LockOpenIcon,
@@ -28,6 +29,7 @@ import type { Project } from '@am-adventure/project-system';
 import type { BackgroundLayerKind, EntityKind, Scene } from '@am-adventure/scene-system';
 import { clipForKind } from '@am-adventure/character-system';
 import { useEditorStore } from '../store/editorStore.js';
+import { AssetBrowser } from './AssetBrowser.js';
 
 interface ProjectExplorerProps {
   project: Project;
@@ -53,6 +55,7 @@ const BACKGROUND_KINDS: Array<{ kind: BackgroundLayerKind; label: string }> = [
  * hotspots and walkable areas with selection wired into the editor store.
  */
 export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) {
+  const [assetBrowserOpen, setAssetBrowserOpen] = useState(false);
   const selectedEntityIds = useEditorStore((s) => s.selectedEntityIds);
   const selectedHotspotId = useEditorStore((s) => s.selectedHotspotId);
   const selectedWalkAreaId = useEditorStore((s) => s.selectedWalkAreaId);
@@ -774,6 +777,27 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
         )}
       </div>
 
+      {/* --------------------------------------------------------------- assets (Block 2) */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">Assets — {project.assets.length}</span>
+          <Button
+            small
+            variant="ghost"
+            onClick={() => setAssetBrowserOpen(true)}
+            title="Open the asset registry browser"
+            aria-label="Open asset browser"
+          >
+            <FolderOpenIcon width={12} height={12} /> Browse
+          </Button>
+        </div>
+        <p className="explorer__empty">
+          {project.assets.length === 0
+            ? 'No registered assets yet — Register embedded mirrors payloads used by scenes, characters and items.'
+            : `${project.assets.filter((a) => a.dataUrl === null).length} missing · registry mirrors embedded payloads (ADR-002).`}
+        </p>
+      </div>
+
       {/* --------------------------------------------------------------- dialogues */}
       <div className="explorer__section">
         <div className="explorer__section-row">
@@ -909,6 +933,10 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
           </ul>
         )}
       </div>
+
+      {assetBrowserOpen ? (
+        <AssetBrowser project={project} onClose={() => setAssetBrowserOpen(false)} />
+      ) : null}
 
       <div className="explorer__section explorer__spawn">
         <span className="explorer__section-title">Player spawn</span>

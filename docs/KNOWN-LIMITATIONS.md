@@ -15,11 +15,11 @@
 
 ## Формат проекта и ассеты
 
-- Один `project.json` со встроенными data-URL ассетами; лимиты размеров
-  на уровне схем (картинки ≤12 МБ data URL). Папки проекта, asset ID/hash
-  и `engineCompatibility` — ADR Block 1, реализация Block 2.
-- Смена ассета = замена data-URL; производных (derivatives) и
-  duplicate detection пока нет.
+- Один `project.json` (формат v4 с Block 2): встроенные data-URL ассеты +
+  реестр `assets[]` (ID/hash/метаданные, backfill при миграции v3→v4).
+  Слоты пока несут payload'ы сами — ссылки по `assetId` мигрируют поэтапно
+  ( usage считается по равенству data-URL), производных (derivatives) нет.
+  Папка проекта — на экспортёре (ADR-001, Block 11).
 
 ## Runtime / gameplay
 

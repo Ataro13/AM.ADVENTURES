@@ -8,6 +8,7 @@ import {
   ItemDefinitionSchema,
 } from '@am-adventure/inventory-system';
 import { HexColorSchema, IdSchema, SceneSchema } from '@am-adventure/scene-system';
+import { AssetDefinitionSchema } from '@am-adventure/asset-system';
 
 /**
  * `project.json` document schema.
@@ -22,11 +23,19 @@ import { HexColorSchema, IdSchema, SceneSchema } from '@am-adventure/scene-syste
  * - v3 (Phase 03): + project-level character definitions (sprite sheets,
  *   animations, state machines) and per-scene character placements.
  *   v2 files migrate losslessly on open (empty character lists).
- * - Phase 05 fields (items, combinations, inventory, inventory UI) are
- *   additive and zod-defaulted, so v3 files still validate as-is; the
- *   format version stays 3.
+ * - Phase 05 fields (items, combinations, inventory, inventory UI) and
+ *   Phase 06 dialogues are additive and zod-defaulted, still format v3.
+ * - v4 (Block 2): + `assets` registry (ADR-002, backfilled from embedded
+ *   payloads on migration) and `engineCompatibility`.
  */
-export const PROJECT_FORMAT_VERSION = 3 as const;
+export const PROJECT_FORMAT_VERSION = 4 as const;
+/** Minimum runtime version this build can play a project with (Block 2). */
+export const MIN_RUNTIME_VERSION = '0.1.0';
+
+export const EngineCompatibilitySchema = z.object({
+  minRuntimeVersion: z.string().trim().min(1).max(32).default(MIN_RUNTIME_VERSION),
+});
+export type EngineCompatibility = z.infer<typeof EngineCompatibilitySchema>;
 
 export const ProjectSettingsSchema = z.object({
   /** Default window size used by the standalone runtime / Tauri shell. */
@@ -64,6 +73,10 @@ export const ProjectSchema = z
     dialogues: z.array(DialogueSchema).max(256).default([]),
     /** Active localization locale for dialogue text resolution (Phase 06). */
     locale: z.string().trim().min(1).max(35).default('en'),
+    /** Asset registry mirroring embedded payloads (Block 2, ADR-002). */
+    assets: z.array(AssetDefinitionSchema).max(1024).default([]),
+    /** Minimum runtime version able to open this project (Block 2). */
+    engineCompatibility: EngineCompatibilitySchema.default(() => ({})),
   })
   .superRefine((project, ctx) => {
     if (!project.scenes.some((scene) => scene.id === project.activeSceneId)) {
@@ -193,6 +206,17 @@ export const ProjectSchema = z
           });
         }
       }
+    }
+    const assetIds = new Set<string>();
+    for (const asset of project.assets) {
+      if (assetIds.has(asset.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `duplicate asset id "${asset.id}"`,
+          path: ['assets'],
+        });
+      }
+      assetIds.add(asset.id);
     }
     for (const scene of project.scenes) {
       for (const hotspot of scene.hotspots) {

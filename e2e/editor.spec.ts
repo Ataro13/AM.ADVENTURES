@@ -656,3 +656,42 @@ test('block 00: narrow viewport (<900px) stacks panels without horizontal overfl
   await page.screenshot({ path: 'docs/screenshots/block00-narrow-800x600.png' });
   expect(errors).toEqual([]);
 });
+
+test('block 02: asset browser — registry list, search, import, remove, persist', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await createProject(page, 'Asset Browser E2E');
+
+  await page.getByRole('button', { name: 'Open asset browser' }).click();
+  const browser = page.getByRole('dialog', { name: 'Asset Browser' });
+  await expect(browser).toBeVisible();
+  await expect(browser.getByText(/registered/)).toBeVisible();
+
+  // Demo project ships a backfilled registry incl. the background payload.
+  await browser.getByLabel('Search assets').fill('background');
+  await expect(browser.getByText(/used by 1 slot/).first()).toBeVisible({ timeout: 15000 });
+  await page.screenshot({ path: 'docs/screenshots/block02-asset-browser.png' });
+
+  // Import a new payload into the registry (unused => removable).
+  await browser.getByLabel('Search assets').fill('');
+  await browser.locator('input[type="file"][aria-label="Import asset file"]').setInputFiles({
+    name: 'dot.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(TINY_PNG_BASE64, 'base64'),
+  });
+  await expect(browser.getByLabel('Asset name dot.png')).toBeVisible({ timeout: 15000 });
+  await browser.getByRole('button', { name: 'Remove asset dot.png' }).click();
+  await expect(browser.getByLabel('Asset name dot.png')).toHaveCount(0);
+  await browser.getByRole('button', { name: 'Close asset browser' }).click();
+
+  // Registry persists via autosave.
+  await page.reload();
+  await expect(page.getByLabel('Project explorer')).toBeVisible();
+  await page.getByRole('button', { name: 'Open asset browser' }).click();
+  await expect(page.getByRole('dialog', { name: 'Asset Browser' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close asset browser' }).click();
+
+  expect(errors).toEqual([]);
+});

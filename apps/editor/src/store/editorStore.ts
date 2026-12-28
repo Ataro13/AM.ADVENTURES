@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { EventBus, MemoryLogger, createId } from '@am-adventure/core';
 import type { CoreEvents, LogEntry } from '@am-adventure/core';
 import {
+  collectEmbeddedAssetCandidates,
+  countAssetUsage,
   createDefaultProjectStorage,
   createDefaultRecentProjectsStore,
   createProject,
@@ -9,6 +11,8 @@ import {
   parseProjectJson,
   touchProject,
 } from '@am-adventure/project-system';
+import { registerAsset, registerAssets } from '@am-adventure/asset-system';
+import type { EmbeddedAssetCandidate } from '@am-adventure/asset-system';
 import type {
   Project,
   ProjectSettings,
@@ -195,6 +199,12 @@ export interface EditorState {
   updateDialogue(dialogueId: string, dialogue: Dialogue): void;
   openDialogueEditor(dialogueId: string | null): void;
   setProjectLocale(locale: string): void;
+
+  /* asset registry (Block 2) */
+  importAsset(candidate: EmbeddedAssetCandidate): void;
+  registerEmbeddedAssets(): void;
+  renameAsset(assetId: string, name: string): void;
+  removeAsset(assetId: string): void;
 
   /* selection */
   selectEntities(ids: string[]): void;
@@ -1633,6 +1643,66 @@ export function createEditorStore(deps: EditorDeps) {
           `Deleted dialogue "${source.name}" (hotspot dialog responses cleaned up)`,
           'editor',
         );
+      },
+
+      importAsset(candidate) {
+        const project = get().project;
+        if (!project) return;
+        const result = registerAsset(project.assets, candidate);
+        const next = touchProject({ ...project, assets: result.assets });
+        applyProject(set, get, next, { history: true });
+        logger.info(
+          result.deduplicated
+            ? `Asset already registered: "${result.asset.name}" (duplicate payload)`
+            : `Imported asset "${result.asset.name}" (${result.asset.kind}, ${result.asset.sizeBytes} B)`,
+          'editor',
+        );
+      },
+
+      registerEmbeddedAssets() {
+        const project = get().project;
+        if (!project) return;
+        const result = registerAssets(project.assets, collectEmbeddedAssetCandidates(project));
+        if (result.added.length === 0) {
+          logger.info('All embedded payloads are already registered', 'editor');
+          return;
+        }
+        const next = touchProject({ ...project, assets: result.assets });
+        applyProject(set, get, next, { history: true });
+        logger.info(`Registered ${result.added.length} embedded asset(s)`, 'editor');
+      },
+
+      renameAsset(assetId, name) {
+        const project = get().project;
+        if (!project || !name.trim()) return;
+        const next = touchProject({
+          ...project,
+          assets: project.assets.map((a) =>
+            a.id === assetId ? { ...a, name: name.trim().slice(0, 255) } : a,
+          ),
+        });
+        applyProject(set, get, next, { history: true });
+      },
+
+      removeAsset(assetId) {
+        const project = get().project;
+        if (!project) return;
+        const asset = project.assets.find((a) => a.id === assetId);
+        if (!asset) return;
+        const usage = countAssetUsage(project, asset);
+        if (usage > 0) {
+          logger.warn(
+            `Cannot remove "${asset.name}": still used by ${usage} embedded slot(s)`,
+            'editor',
+          );
+          return;
+        }
+        const next = touchProject({
+          ...project,
+          assets: project.assets.filter((a) => a.id !== assetId),
+        });
+        applyProject(set, get, next, { history: true });
+        logger.info(`Removed asset "${asset.name}" from the registry`, 'editor');
       },
 
       updateDialogue(dialogueId, dialogue) {

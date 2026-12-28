@@ -1,5 +1,12 @@
-export { PROJECT_FORMAT_VERSION, ProjectSchema, ProjectSettingsSchema } from './schema.js';
-export type { Project, ProjectSettings } from './schema.js';
+export {
+  EngineCompatibilitySchema,
+  MIN_RUNTIME_VERSION,
+  PROJECT_FORMAT_VERSION,
+  ProjectSchema,
+  ProjectSettingsSchema,
+} from './schema.js';
+export { backfillAssets, collectEmbeddedAssetCandidates, countAssetUsage } from './assets.js';
+export type { EngineCompatibility, Project, ProjectSettings } from './schema.js';
 export { DEFAULT_PROJECT_SETTINGS, createProject, nowIso, touchProject } from './defaults.js';
 export { migrateProject } from './migrate.js';
 export { parseProjectJson, serializeProject } from './parse.js';

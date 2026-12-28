@@ -3,17 +3,20 @@ import type { Result } from '@am-adventure/core';
 import { createId } from '@am-adventure/core';
 import { createBackgroundLayer, createCanonicalLayers } from '@am-adventure/scene-system';
 import { ProjectSchema } from './schema.js';
+import { backfillAssets } from './assets.js';
 import type { Project } from './schema.js';
 import { DEFAULT_PROJECT_SETTINGS, nowIso } from './defaults.js';
 
 /**
  * Migrates an unknown parsed JSON value to the current project format.
  *
- * - `formatVersion: 3` (current, Phase 03) is validated as-is.
+ * - `formatVersion: 4` (current, Block 2) is validated as-is.
+ * - `formatVersion: 3` is upgraded to v4: the asset registry is backfilled
+ *   from embedded payloads (ADR-002) and `engineCompatibility` is added.
  * - `formatVersion: 2` (Phase 02) is upgraded to v3: an empty character
  *   roster is added and scenes gain an empty placed-characters list.
  * - `formatVersion: 1` (Phase 01) is upgraded to v2 (canonical layers,
- *   entity rotation/layer, empty backgrounds/hotspots/walkAreas), then v3.
+ *   entity rotation/layer, empty backgrounds/hotspots/walkAreas), then v3+.
  * - Missing `formatVersion` is treated as the pre-versioning v0 draft and
  *   normalized (missing fields filled with safe defaults), then upgraded.
  * - Anything newer than we understand is rejected with a clear error so a
@@ -30,21 +33,22 @@ export function migrateProject(raw: unknown): Result<Project> {
       new AppError('INVALID_PROJECT', 'Project formatVersion must be a non-negative integer'),
     );
   }
-  if (version > 3) {
+  if (version > 4) {
     return err(
       new AppError(
         'UNSUPPORTED_PROJECT_VERSION',
-        `Project format version ${version} is newer than this editor supports (max 3). Update AM.ADVENTURE to open it.`,
+        `Project format version ${version} is newer than this editor supports (max 4). Update AM.ADVENTURE to open it.`,
       ),
     );
   }
 
-  const candidate =
-    version === 3
+  const asV3 =
+    version === 4 || version === 3
       ? raw
       : upgradeToV3(
           version === 0 ? upgradeToV2(normalizeV0(raw)) : version === 1 ? upgradeToV2(raw) : raw,
         );
+  const candidate = version === 4 ? raw : upgradeToV4(asV3);
   const parsed = ProjectSchema.safeParse(candidate);
   if (!parsed.success) {
     const details = parsed.error.issues
@@ -59,6 +63,18 @@ export function migrateProject(raw: unknown): Result<Project> {
     );
   }
   return ok(parsed.data);
+}
+
+/** Upgrades a v3 document to v4: backfills the asset registry (ADR-002). */
+function upgradeToV4(raw: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...raw,
+    formatVersion: 4,
+    assets: Array.isArray(raw['assets']) ? raw['assets'] : backfillAssets(raw),
+    engineCompatibility: isRecord(raw['engineCompatibility'])
+      ? raw['engineCompatibility']
+      : { minRuntimeVersion: '0.1.0' },
+  };
 }
 
 /** Upgrades a v2 document to the v3 shape (adds the character roster). */
