@@ -17,6 +17,7 @@ import { Viewport } from './components/Viewport.js';
 import { ProjectManager } from './components/ProjectManager.js';
 import { NewProjectDialog } from './components/NewProjectDialog.js';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog.js';
+import { CharacterEditor } from './components/CharacterEditor.js';
 import { Dialog } from './components/Dialog.js';
 import type { RecentProject } from '@am-adventure/project-system';
 
@@ -25,12 +26,14 @@ type DialogKind = 'new' | 'settings' | 'about' | 'shortcuts' | null;
 const RUNTIME_URL =
   (import.meta.env.VITE_RUNTIME_URL as string | undefined) ?? 'http://localhost:5174';
 
-/** Deletes whatever the current selection is (hotspot > walk area > background > entities). */
+/** Deletes whatever the current selection is (hotspot > walk area > character > background > entities). */
 function deleteCurrentSelection(state: ReturnType<typeof useEditorStore.getState>): void {
   if (state.selectedHotspotId) {
     state.deleteHotspot(state.selectedHotspotId);
   } else if (state.selectedWalkAreaId) {
     state.deleteWalkArea(state.selectedWalkAreaId);
+  } else if (state.selectedCharacterInstanceId) {
+    state.deletePlacedCharacter(state.selectedCharacterInstanceId);
   } else if (state.selectedBackgroundId) {
     state.removeBackground(state.selectedBackgroundId);
   } else if (state.selectedEntityIds.length > 0) {
@@ -47,6 +50,7 @@ export default function App() {
   const past = useEditorStore((s) => s.past);
   const future = useEditorStore((s) => s.future);
   const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
+  const characterEditorId = useEditorStore((s) => s.characterEditorId);
 
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [showExplorer, setShowExplorer] = useState(true);
@@ -296,6 +300,8 @@ export default function App() {
         event.preventDefault();
         if (state.selectedHotspotId) {
           state.duplicateHotspot(state.selectedHotspotId);
+        } else if (state.selectedCharacterInstanceId) {
+          state.duplicatePlacedCharacter(state.selectedCharacterInstanceId);
         } else if (state.selectedEntityIds.length > 0) {
           state.duplicateEntities();
         }
@@ -305,6 +311,7 @@ export default function App() {
         (state.selectedEntityIds.length > 0 ||
           state.selectedHotspotId ||
           state.selectedWalkAreaId ||
+          state.selectedCharacterInstanceId ||
           state.selectedBackgroundId)
       ) {
         event.preventDefault();
@@ -525,6 +532,12 @@ export default function App() {
             state.updateProjectSettings(settings);
           }}
           onClose={() => setDialog(null)}
+        />
+      )}
+      {characterEditorId && project.characters.some((c) => c.id === characterEditorId) && (
+        <CharacterEditor
+          characterId={characterEditorId}
+          onClose={() => useEditorStore.getState().openCharacterEditor(null)}
         />
       )}
       {dialog === 'about' && (

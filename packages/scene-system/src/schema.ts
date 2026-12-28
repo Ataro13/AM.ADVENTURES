@@ -211,6 +211,43 @@ export const WalkAreaSchema = z.object({
 });
 export type WalkArea = z.infer<typeof WalkAreaSchema>;
 
+/* ------------------------------------------------------- placed characters */
+
+/** Facing of a placed character (drives sprite flipping in the runtime). */
+export const CharacterDirectionSchema = z.enum(['left', 'right', 'front', 'back']);
+export type CharacterDirection = z.infer<typeof CharacterDirectionSchema>;
+
+/**
+ * A character definition instance placed into this scene (Phase 03).
+ * `characterId` references a `CharacterDefinition` in the project file
+ * (cross-checked at project level). `position` is the ground/anchor point
+ * the sprite stands on; `spawnPoint` falls back to `position`.
+ */
+export const PlacedCharacterSchema = z.object({
+  id: IdSchema,
+  characterId: IdSchema,
+  name: z.string().trim().min(1).max(120),
+  /** Ground point (scene coordinates) the character stands on. */
+  position: Vec2Schema,
+  /** Where the character appears when the scene starts (null = position). */
+  spawnPoint: Vec2Schema.nullable().default(null),
+  /** Uniform sprite scale multiplier (depth scaling applies on top). */
+  scale: z.number().positive().max(10).default(1),
+  /** Walking speed in scene pixels per second. */
+  speed: z.number().positive().max(5000).default(150),
+  direction: CharacterDirectionSchema.default('front'),
+  /** Layer this character belongs to (must reference `Scene.layers`). */
+  layerId: IdSchema,
+  visible: z.boolean().default(true),
+  /** Scale multiplier at the bottom (near) edge of a walkable area. */
+  depthScaleNear: z.number().positive().max(5).default(1),
+  /** Scale multiplier at the top (far) edge of a walkable area. */
+  depthScaleFar: z.number().positive().max(5).default(1),
+  /** The player-controlled character (at most one per scene). */
+  isPlayer: z.boolean().default(false),
+});
+export type PlacedCharacter = z.infer<typeof PlacedCharacterSchema>;
+
 /* --------------------------------------------------------------------- scene */
 
 export const SceneSchema = z
@@ -232,6 +269,8 @@ export const SceneSchema = z
     entities: z.array(SceneEntitySchema).default([]),
     hotspots: z.array(SceneHotspotSchema).default([]),
     walkAreas: z.array(WalkAreaSchema).default([]),
+    /** Character definitions placed into this scene (Phase 03). */
+    characters: z.array(PlacedCharacterSchema).default([]),
   })
   .superRefine((scene, ctx) => {
     const layerIds = new Set<string>();
@@ -317,6 +356,36 @@ export const SceneSchema = z
         });
       }
       walkIds.add(area.id);
+    }
+
+    const placedIds = new Set<string>();
+    let playerCount = 0;
+    for (const placed of scene.characters) {
+      if (placedIds.has(placed.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `duplicate placed character id "${placed.id}"`,
+          path: ['characters'],
+        });
+      }
+      placedIds.add(placed.id);
+      if (!layerIds.has(placed.layerId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `placed character "${placed.name}" references missing layer "${placed.layerId}"`,
+          path: ['characters'],
+        });
+      }
+      if (placed.isPlayer) {
+        playerCount += 1;
+      }
+    }
+    if (playerCount > 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'a scene can have at most one player character',
+        path: ['characters'],
+      });
     }
   });
 

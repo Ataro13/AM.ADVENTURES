@@ -12,6 +12,7 @@ export default defineConfig({
     alias: [
       { find: /^@am-adventure\/core$/, replacement: pkg('core') },
       { find: /^@am-adventure\/scene-system$/, replacement: pkg('scene-system') },
+      { find: /^@am-adventure\/character-system$/, replacement: pkg('character-system') },
       { find: /^@am-adventure\/project-system$/, replacement: pkg('project-system') },
       { find: /^@am-adventure\/renderer$/, replacement: pkg('renderer') },
       { find: /^@am-adventure\/ui-components$/, replacement: pkg('ui-components') },

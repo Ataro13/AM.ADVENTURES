@@ -1,8 +1,16 @@
 import { createId } from '@am-adventure/core';
 import {
+  createAnimation,
+  createDefaultStateMachine,
+  createSpriteSheet,
+  createTransition,
+} from '@am-adventure/character-system';
+import type { CharacterDefinition } from '@am-adventure/character-system';
+import {
   createBackgroundLayer,
   createCircleHotspot,
   createEntity,
+  createPlacedCharacter,
   createPolygonHotspot,
   createRectangleHotspot,
   createScene,
@@ -17,6 +25,18 @@ import {
   DEMO_BACKGROUND_NAME,
   DEMO_BACKGROUND_WIDTH,
 } from './demoBackground.js';
+import {
+  DEMO_PORTRAIT_DATA_URL,
+  DEMO_PORTRAIT_HEIGHT,
+  DEMO_PORTRAIT_NAME,
+  DEMO_PORTRAIT_WIDTH,
+  DEMO_SPRITE_DATA_URL,
+  DEMO_SPRITE_FRAME_HEIGHT,
+  DEMO_SPRITE_FRAME_WIDTH,
+  DEMO_SPRITE_HEIGHT,
+  DEMO_SPRITE_NAME,
+  DEMO_SPRITE_WIDTH,
+} from './demoCharacterAssets.js';
 
 export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
   windowWidth: 1280,
@@ -131,6 +151,62 @@ export function createProject(
     ),
   ];
 
+  // Phase 03 demo character: "Mira" with a real 4x2 sprite sheet
+  // (48x64 frames: idle x2, walk x4, talk, interact), portrait, and an
+  // Idle <-> Walk state machine wired to the runtime move/stop triggers.
+  // She is placed at the walkable area's entry point as the player
+  // character — press Play and click the floor to walk her around.
+  const miraIdle = createAnimation('idle', 'Idle', [0, 1]);
+  miraIdle.fps = 3;
+  const miraWalk = createAnimation('walk', 'Walk', [2, 3, 4, 5]);
+  miraWalk.fps = 8;
+  const miraTalk = createAnimation('talk', 'Talk', [6, 1]);
+  miraTalk.fps = 5;
+  const miraInteract = createAnimation('interact', 'Interact', [7, 0]);
+  miraInteract.fps = 4;
+  const miraMachine = createDefaultStateMachine([miraIdle, miraWalk]);
+  miraMachine.transitions.push(
+    createTransition(miraIdle.id, miraTalk.id, 'talk'),
+    createTransition(miraTalk.id, miraIdle.id, 'stop'),
+    createTransition(miraIdle.id, miraInteract.id, 'interact'),
+    createTransition(miraInteract.id, miraIdle.id, 'stop'),
+  );
+  const mira: CharacterDefinition = {
+    id: createId('character'),
+    name: 'Mira',
+    description:
+      'Keeper of the old workshop. Placed in the demo room as the player character — she walks with click-to-move.',
+    portrait: {
+      name: DEMO_PORTRAIT_NAME,
+      dataUrl: DEMO_PORTRAIT_DATA_URL,
+      width: DEMO_PORTRAIT_WIDTH,
+      height: DEMO_PORTRAIT_HEIGHT,
+    },
+    spriteSheet: createSpriteSheet(
+      {
+        name: DEMO_SPRITE_NAME,
+        dataUrl: DEMO_SPRITE_DATA_URL,
+        width: DEMO_SPRITE_WIDTH,
+        height: DEMO_SPRITE_HEIGHT,
+      },
+      DEMO_SPRITE_FRAME_WIDTH,
+      DEMO_SPRITE_FRAME_HEIGHT,
+    ),
+    animations: [miraIdle, miraWalk, miraTalk, miraInteract],
+    stateMachine: miraMachine,
+    settings: { baseSpeed: 150 },
+  };
+  const miraPlacement = createPlacedCharacter(mira.id, scene, {
+    name: 'Mira',
+    position: walkArea.entryPoint ?? { ...scene.spawnPoint },
+    scale: 1.75,
+    speed: 150,
+    direction: 'right',
+    depthScaleNear: 1,
+    depthScaleFar: 0.85,
+    isPlayer: true,
+  });
+
   const timestamp = nowIso();
   return {
     id: createId('project'),
@@ -147,8 +223,10 @@ export function createProject(
         entities: [sign, table, hero, door, lantern],
         hotspots: [doorHotspot, heroHotspot, signHotspot],
         walkAreas: [walkArea],
+        characters: [miraPlacement],
       },
     ],
+    characters: [mira],
   };
 }
 

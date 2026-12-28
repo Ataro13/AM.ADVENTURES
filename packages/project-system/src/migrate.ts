@@ -9,10 +9,11 @@ import { DEFAULT_PROJECT_SETTINGS, nowIso } from './defaults.js';
 /**
  * Migrates an unknown parsed JSON value to the current project format.
  *
- * - `formatVersion: 2` (current, Phase 02) is validated as-is.
- * - `formatVersion: 1` (Phase 01) is upgraded to v2: canonical layers are
- *   created, entities get `rotation: 0` and the Objects layer, and scenes
- *   gain empty backgrounds/hotspots/walkAreas lists.
+ * - `formatVersion: 3` (current, Phase 03) is validated as-is.
+ * - `formatVersion: 2` (Phase 02) is upgraded to v3: an empty character
+ *   roster is added and scenes gain an empty placed-characters list.
+ * - `formatVersion: 1` (Phase 01) is upgraded to v2 (canonical layers,
+ *   entity rotation/layer, empty backgrounds/hotspots/walkAreas), then v3.
  * - Missing `formatVersion` is treated as the pre-versioning v0 draft and
  *   normalized (missing fields filled with safe defaults), then upgraded.
  * - Anything newer than we understand is rejected with a clear error so a
@@ -29,16 +30,21 @@ export function migrateProject(raw: unknown): Result<Project> {
       new AppError('INVALID_PROJECT', 'Project formatVersion must be a non-negative integer'),
     );
   }
-  if (version > 2) {
+  if (version > 3) {
     return err(
       new AppError(
         'UNSUPPORTED_PROJECT_VERSION',
-        `Project format version ${version} is newer than this editor supports (max 2). Update AM.ADVENTURE to open it.`,
+        `Project format version ${version} is newer than this editor supports (max 3). Update AM.ADVENTURE to open it.`,
       ),
     );
   }
 
-  const candidate = version === 2 ? raw : upgradeToV2(version === 0 ? normalizeV0(raw) : raw);
+  const candidate =
+    version === 3
+      ? raw
+      : upgradeToV3(
+          version === 0 ? upgradeToV2(normalizeV0(raw)) : version === 1 ? upgradeToV2(raw) : raw,
+        );
   const parsed = ProjectSchema.safeParse(candidate);
   if (!parsed.success) {
     const details = parsed.error.issues
@@ -53,6 +59,24 @@ export function migrateProject(raw: unknown): Result<Project> {
     );
   }
   return ok(parsed.data);
+}
+
+/** Upgrades a v2 document to the v3 shape (adds the character roster). */
+function upgradeToV3(raw: Record<string, unknown>): Record<string, unknown> {
+  const scenesRaw = Array.isArray(raw['scenes']) ? raw['scenes'] : [];
+  const scenes = scenesRaw.map((sceneRaw) => {
+    const scene = isRecord(sceneRaw) ? sceneRaw : {};
+    return {
+      ...scene,
+      characters: Array.isArray(scene['characters']) ? scene['characters'] : [],
+    };
+  });
+  return {
+    ...raw,
+    formatVersion: 3,
+    scenes,
+    characters: Array.isArray(raw['characters']) ? raw['characters'] : [],
+  };
 }
 
 /** Upgrades a v1 (or normalized v0) document to the v2 shape. */

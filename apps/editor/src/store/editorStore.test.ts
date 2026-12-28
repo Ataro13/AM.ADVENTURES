@@ -141,6 +141,17 @@ describe('editor store — Phase 02 scenes, layers, backgrounds', () => {
     // entity layerIds point at the copied layers
     const copyLayerIds = new Set(copy.layers.map((l) => l.id));
     expect(copy.entities.every((e) => copyLayerIds.has(e.layerId))).toBe(true);
+    // placed characters: fresh instance ids, layerId remapped to the copy's
+    // layers, characterId still pointing at the roster definition (Phase 03 —
+    // a stale layerId here previously made the copy fail schema validation
+    // and silently broke autosave).
+    expect(copy.characters).toHaveLength(source.characters.length);
+    expect(copy.characters.every((c) => copyLayerIds.has(c.layerId))).toBe(true);
+    expect(copy.characters.every((c) => !source.characters.some((s) => s.id === c.id))).toBe(true);
+    expect(
+      copy.characters.every((c) => project.characters.some((d) => d.id === c.characterId)),
+    ).toBe(true);
+    expect(serializeProject(project).ok).toBe(true);
   });
 
   it('locked layers block entity edits and additions', async () => {
@@ -438,7 +449,7 @@ describe('editor store — open from text', () => {
     expect(store.getState().openProjectFromText(v1Text)).toBe(true);
     await flush();
     const scene = getActiveScene(store.getState().project!);
-    expect(store.getState().project?.formatVersion).toBe(2);
+    expect(store.getState().project?.formatVersion).toBe(3);
     expect(scene.layers).toHaveLength(7);
     expect(scene.backgrounds).toHaveLength(1);
   });

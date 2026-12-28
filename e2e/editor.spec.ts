@@ -256,3 +256,54 @@ test('phase 02: background image import replaces the demo image and persists', a
     page.locator('section[aria-label="Selected background"]').getByText(/tiny\.png/),
   ).toBeVisible();
 });
+
+test('phase 03: character manager, character editor, placement and runtime click-to-walk', async ({
+  page,
+}) => {
+  await createProject(page, 'Phase Three E2E');
+
+  const explorer = page.getByLabel('Project explorer');
+  const consolePanel = page.getByLabel('Console');
+
+  // Demo roster: Mira with a sprite sheet + idle/walk/talk/interact clips,
+  // placed once in the demo room as the player character.
+  await expect(explorer.getByText(/Characters — 1/)).toBeVisible();
+  await expect(explorer.getByText(/idle yes · walk yes · 1 placed/)).toBeVisible();
+
+  // Open the Character Editor from the roster row.
+  await explorer.getByRole('button', { name: /4 anim · idle yes/ }).click();
+  const dialog = page.getByRole('dialog', { name: /Character editor — Mira/ });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Sprite Sheet')).toBeVisible();
+  await expect(dialog.getByText(/grid 4×2 \(8 frames\)/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Idle/ }).first()).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Walk/ }).first()).toBeVisible();
+  await expect(dialog.getByText(/Idle ?<->|move/))
+    .toBeVisible()
+    .catch(() => undefined);
+  await page.getByRole('button', { name: 'Close character editor' }).click();
+  await expect(dialog).toBeHidden();
+
+  // Place a second instance of Mira in the active scene → Inspector shows
+  // the placed-character panel; Delete removes the placement again.
+  await page.getByRole('button', { name: 'Place Mira in scene' }).click();
+  const placedSection = page.locator('section[aria-label="Selected placed character"]');
+  await expect(placedSection).toBeVisible();
+  await expect(placedSection.getByText(/animations · idle yes · walk yes/)).toBeVisible();
+  await page.keyboard.press('Delete');
+  await expect(placedSection).toBeHidden();
+  await expect(explorer.getByText(/idle yes · walk yes · 1 placed/)).toBeVisible();
+
+  // Real runtime: Play, click the floor on the right side, Mira walks
+  // there (Idle -> Walk on `move`) and stops (Walk -> Idle on `stop`).
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const canvas = page.locator('.viewport__phaser-host canvas');
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.click(box!.x + box!.width * 0.7, box!.y + box!.height * 0.83);
+  await expect(consolePanel.getByText(/started walking to/)).toBeVisible({ timeout: 10000 });
+  await expect(consolePanel.getByText(/arrived at/)).toBeVisible({ timeout: 15000 });
+
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+});

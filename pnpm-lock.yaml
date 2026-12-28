@@ -41,6 +41,9 @@ importers:
 
   apps/editor:
     dependencies:
+      '@am-adventure/character-system':
+        specifier: workspace:*
+        version: link:../../packages/character-system
       '@am-adventure/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -143,6 +146,25 @@ importers:
         specifier: ^3.0.5
         version: 3.2.7
 
+  packages/character-system:
+    dependencies:
+      '@am-adventure/core':
+        specifier: workspace:*
+        version: link:../core
+      '@am-adventure/scene-system':
+        specifier: workspace:*
+        version: link:../scene-system
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.5
+        version: 3.2.7
+
   packages/core:
     devDependencies:
       typescript:
@@ -154,6 +176,9 @@ importers:
 
   packages/project-system:
     dependencies:
+      '@am-adventure/character-system':
+        specifier: workspace:*
+        version: link:../character-system
       '@am-adventure/core':
         specifier: workspace:*
         version: link:../core
@@ -173,6 +198,9 @@ importers:
 
   packages/renderer:
     dependencies:
+      '@am-adventure/character-system':
+        specifier: workspace:*
+        version: link:../character-system
       '@am-adventure/core':
         specifier: workspace:*
         version: link:../core

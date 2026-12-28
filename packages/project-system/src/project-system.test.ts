@@ -7,10 +7,10 @@ import { LocalStorageProjectStorage, MemoryProjectStorage } from './storage.js';
 import { MemoryRecentProjectsStore, addToRecentList } from './recent.js';
 
 describe('createProject (Phase 02 demo room)', () => {
-  it('creates a valid v2 project with the starter scene active', () => {
+  it('creates a valid v3 project with the starter scene active', () => {
     const project = createProject('Lost Mechanism');
     expect(ProjectSchema.parse(project)).toEqual(project);
-    expect(project.formatVersion).toBe(2);
+    expect(project.formatVersion).toBe(3);
     expect(project.scenes).toHaveLength(1);
     expect(project.activeSceneId).toBe(project.scenes[0]?.id);
   });
@@ -35,6 +35,20 @@ describe('createProject (Phase 02 demo room)', () => {
       expect(scene.entities.some((e) => e.id === hotspot.linkedEntityId)).toBe(true);
     }
 
+    // Phase 03: demo character "Mira" with a real sprite sheet, placed as player.
+    expect(project.characters).toHaveLength(1);
+    const mira = project.characters[0]!;
+    expect(mira.name).toBe('Mira');
+    expect(mira.spriteSheet?.image?.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
+    expect(mira.spriteSheet?.frameWidth).toBe(48);
+    expect(mira.spriteSheet?.frameHeight).toBe(64);
+    expect(mira.animations.map((a) => a.kind).sort()).toEqual(['idle', 'interact', 'talk', 'walk']);
+    const walk = mira.animations.find((a) => a.kind === 'walk')!;
+    expect(walk.frameIndices.length).toBeGreaterThan(1);
+    expect(scene.characters).toHaveLength(1);
+    expect(scene.characters[0]?.characterId).toBe(mira.id);
+    expect(scene.characters[0]?.isPlayer).toBe(true);
+
     expect(scene.walkAreas).toHaveLength(1);
     const area = scene.walkAreas[0]!;
     expect(area.obstacles).toHaveLength(1);
@@ -49,7 +63,7 @@ describe('serialize / parse round-trip', () => {
     const serialized = serializeProject(project);
     expect(serialized.ok).toBe(true);
     if (!serialized.ok) return;
-    expect(serialized.value).toContain('"formatVersion": 2');
+    expect(serialized.value).toContain('"formatVersion": 3');
     const parsed = parseProjectJson(serialized.value);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
@@ -82,7 +96,7 @@ describe('serialize / parse round-trip', () => {
 });
 
 describe('migrations', () => {
-  it('upgrades a v1 (Phase 01) document to v2 losslessly', () => {
+  it('upgrades a v1 (Phase 01) document to v3 losslessly', () => {
     const v1 = {
       id: 'project_v1',
       name: 'Phase One Game',
@@ -117,7 +131,9 @@ describe('migrations', () => {
     const migrated = migrateProject(v1);
     expect(migrated.ok).toBe(true);
     if (migrated.ok) {
-      expect(migrated.value.formatVersion).toBe(2);
+      expect(migrated.value.formatVersion).toBe(3);
+      expect(migrated.value.characters).toEqual([]);
+      expect(migrated.value.scenes[0]?.characters).toEqual([]);
       const scene = migrated.value.scenes[0]!;
       expect(scene.layers.length).toBe(7);
       const objectsLayer = scene.layers.find((l) => l.kind === 'objects')!;
@@ -129,7 +145,7 @@ describe('migrations', () => {
     }
   });
 
-  it('normalizes a pre-versioning (v0) document and upgrades it to v2', () => {
+  it('normalizes a pre-versioning (v0) document and upgrades it to v3', () => {
     const v0 = {
       id: 'project_old',
       name: 'Old Game',
@@ -146,10 +162,30 @@ describe('migrations', () => {
     const migrated = migrateProject(v0);
     expect(migrated.ok).toBe(true);
     if (migrated.ok) {
-      expect(migrated.value.formatVersion).toBe(2);
+      expect(migrated.value.formatVersion).toBe(3);
+      expect(migrated.value.characters).toEqual([]);
+      expect(migrated.value.scenes[0]?.characters).toEqual([]);
       expect(migrated.value.activeSceneId).toBe('scene_old');
       expect(migrated.value.scenes[0]?.backgroundColor).toBe('#111114');
       expect(migrated.value.scenes[0]?.entities[0]?.color).toBe('#3b82f6');
+      expect(migrated.value.scenes[0]?.layers.length).toBe(7);
+    }
+  });
+
+  it('upgrades a v2 (Phase 02) document to v3 with an empty character roster', () => {
+    const v2 = { ...createProject('Phase Two'), formatVersion: 2 };
+    delete (v2 as { characters?: unknown }).characters;
+    v2.scenes = v2.scenes.map((scene) => {
+      const copy = { ...scene } as Record<string, unknown>;
+      delete copy.characters;
+      return copy as typeof scene;
+    });
+    const migrated = migrateProject(v2);
+    expect(migrated.ok).toBe(true);
+    if (migrated.ok) {
+      expect(migrated.value.formatVersion).toBe(3);
+      expect(migrated.value.characters).toEqual([]);
+      expect(migrated.value.scenes[0]?.characters).toEqual([]);
       expect(migrated.value.scenes[0]?.layers.length).toBe(7);
     }
   });

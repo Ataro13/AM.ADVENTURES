@@ -21,8 +21,20 @@ import {
   clampSceneEntities,
   createBackgroundLayer,
   createEntity,
+  createPlacedCharacter,
   createScene,
 } from '@am-adventure/scene-system';
+import {
+  createAnimation,
+  createCharacter,
+  createTransition,
+  duplicateCharacterDefinition,
+} from '@am-adventure/character-system';
+import type {
+  AnimationClip,
+  AnimationKind,
+  CharacterDefinition,
+} from '@am-adventure/character-system';
 import type {
   BackgroundLayerKind,
   EntityKind,
@@ -32,6 +44,7 @@ import type {
   SceneEntity,
   SceneHotspot,
   SceneImage,
+  PlacedCharacter,
   SceneLayer,
   Vec2,
   WalkArea,
@@ -46,7 +59,8 @@ export interface EditorDeps {
 }
 
 /** Which inspector surface is active, in precedence order. */
-export type SelectionKind = 'hotspot' | 'walk' | 'background' | 'layer' | 'entities' | 'none';
+export type SelectionKind =
+  'hotspot' | 'walk' | 'character' | 'background' | 'layer' | 'entities' | 'none';
 
 export interface EditorState {
   /** Currently open project, or null while the Project Manager is shown. */
@@ -60,6 +74,10 @@ export interface EditorState {
   selectedWalkObstacleId: string | null;
   selectedBackgroundId: string | null;
   selectedLayerId: string | null;
+  /** Placed character instance selected in the active scene (Phase 03). */
+  selectedCharacterInstanceId: string | null;
+  /** Character definition open in the Character Editor dialog, if any. */
+  characterEditorId: string | null;
   /** Editor preference (not persisted in the project): snap edits to grid. */
   snapToGrid: boolean;
   runtimeState: RuntimeState;
@@ -122,6 +140,24 @@ export interface EditorState {
   setWalkPoint(areaId: string, which: 'entryPoint' | 'exitPoint', point: Vec2 | null): void;
   deleteWalkArea(areaId: string): void;
 
+  /* characters (definitions) + placements (Phase 03) */
+  addCharacter(name?: string): void;
+  duplicateCharacter(characterId: string): void;
+  deleteCharacter(characterId: string): void;
+  updateCharacter(characterId: string, patch: Partial<CharacterDefinition>): void;
+  addAnimation(characterId: string, kind: AnimationKind): void;
+  updateAnimation(characterId: string, animationId: string, patch: Partial<AnimationClip>): void;
+  deleteAnimation(characterId: string, animationId: string): void;
+  addTransition(characterId: string, from: string, to: string, trigger: string): void;
+  removeTransition(characterId: string, transitionId: string): void;
+  setDefaultAnimation(characterId: string, animationId: string | null): void;
+  openCharacterEditor(characterId: string | null): void;
+  addPlacedCharacter(characterId: string): void;
+  updatePlacedCharacter(instanceId: string, patch: Partial<PlacedCharacter>): void;
+  deletePlacedCharacter(instanceId: string): void;
+  duplicatePlacedCharacter(instanceId: string): void;
+  selectCharacterInstance(instanceId: string | null): void;
+
   /* selection */
   selectEntities(ids: string[]): void;
   selectEntity(entityId: string | null): void;
@@ -149,6 +185,7 @@ export function getActiveScene(project: Project): Scene {
 export function getSelectionKind(state: EditorState): SelectionKind {
   if (state.selectedHotspotId) return 'hotspot';
   if (state.selectedWalkAreaId) return 'walk';
+  if (state.selectedCharacterInstanceId) return 'character';
   if (state.selectedBackgroundId) return 'background';
   if (state.selectedLayerId) return 'layer';
   if (state.selectedEntityIds.length > 0) return 'entities';
@@ -163,6 +200,7 @@ const EMPTY_SELECTION = {
   selectedWalkObstacleId: null,
   selectedBackgroundId: null,
   selectedLayerId: null,
+  selectedCharacterInstanceId: null,
 };
 
 export const editorLogger = new MemoryLogger();
@@ -196,6 +234,11 @@ function clampSceneShapes(scene: Scene): Scene {
       })),
       entryPoint: area.entryPoint ? clampPoint(scene, area.entryPoint) : null,
       exitPoint: area.exitPoint ? clampPoint(scene, area.exitPoint) : null,
+    })),
+    characters: scene.characters.map((placed) => ({
+      ...placed,
+      position: clampPoint(scene, placed.position),
+      spawnPoint: placed.spawnPoint ? clampPoint(scene, placed.spawnPoint) : null,
     })),
   };
 }
@@ -246,6 +289,13 @@ function remapSceneIds(scene: Scene): Scene {
     })),
     entities,
     hotspots,
+    characters: scene.characters.map((placed) => ({
+      ...placed,
+      id: createId('placed'),
+      layerId: layerIdMap.get(placed.layerId) ?? placed.layerId,
+      position: { ...placed.position },
+      spawnPoint: placed.spawnPoint ? { ...placed.spawnPoint } : null,
+    })),
     walkAreas: scene.walkAreas.map((area) => ({
       ...area,
       id: createId('walkarea'),
@@ -327,6 +377,16 @@ export function createEditorStore(deps: EditorDeps) {
         active.layers.some((l) => l.id === current.selectedLayerId)
           ? current.selectedLayerId
           : null,
+      selectedCharacterInstanceId:
+        current.selectedCharacterInstanceId !== null &&
+        active.characters.some((c) => c.id === current.selectedCharacterInstanceId)
+          ? current.selectedCharacterInstanceId
+          : null,
+      characterEditorId:
+        current.characterEditorId !== null &&
+        next.characters.some((c) => c.id === current.characterEditorId)
+          ? current.characterEditorId
+          : null,
       past: options.resetHistory
         ? []
         : options.history && previous
@@ -373,6 +433,7 @@ export function createEditorStore(deps: EditorDeps) {
       recentProjects: [],
       ...EMPTY_SELECTION,
       snapToGrid: true,
+      characterEditorId: null,
       runtimeState: 'idle',
       consoleEntries: [],
       past: [],
@@ -985,6 +1046,275 @@ export function createEditorStore(deps: EditorDeps) {
         logger.info('Walkable area deleted', 'editor');
       },
 
+      /* ---------------------------------------------------- characters (Phase 03) */
+
+      addCharacter(name) {
+        const project = get().project;
+        if (!project) return;
+        const character = createCharacter(name ?? `Character ${project.characters.length + 1}`, {
+          withStarterAnimations: true,
+        });
+        const next = touchProject({
+          ...project,
+          characters: [...project.characters, character],
+        });
+        applyProject(set, get, next, { history: true });
+        set({ characterEditorId: character.id });
+        logger.info(
+          `Created character "${character.name}" — add a sprite sheet in the Character Editor`,
+          'editor',
+        );
+      },
+
+      duplicateCharacter(characterId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.characters.find((c) => c.id === characterId);
+        if (!source) return;
+        const copy = duplicateCharacterDefinition(source);
+        const next = touchProject({
+          ...project,
+          characters: [...project.characters, copy],
+        });
+        applyProject(set, get, next, { history: true });
+        logger.info(`Duplicated character "${source.name}" → "${copy.name}"`, 'editor');
+      },
+
+      deleteCharacter(characterId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.characters.find((c) => c.id === characterId);
+        if (!source) return;
+        const next = touchProject({
+          ...project,
+          characters: project.characters.filter((c) => c.id !== characterId),
+          scenes: project.scenes.map((scene) => ({
+            ...scene,
+            characters: scene.characters.filter((p) => p.characterId !== characterId),
+          })),
+        });
+        applyProject(set, get, next, { history: true });
+        set({ characterEditorId: null });
+        logger.info(`Deleted character "${source.name}" (and its placements)`, 'editor');
+      },
+
+      updateCharacter(characterId, patch) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          characters: project.characters.map((c) =>
+            c.id === characterId ? { ...c, ...patch, id: c.id } : c,
+          ),
+        });
+        applyProject(set, get, next, { history: true });
+      },
+
+      addAnimation(characterId, kind) {
+        const project = get().project;
+        if (!project) return;
+        const character = project.characters.find((c) => c.id === characterId);
+        if (!character) return;
+        const clip = createAnimation(kind);
+        get().updateCharacter(characterId, {
+          animations: [...character.animations, clip],
+        });
+        logger.info(`Added ${kind} animation "${clip.name}" to "${character.name}"`, 'editor');
+      },
+
+      updateAnimation(characterId, animationId, patch) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          characters: project.characters.map((c) =>
+            c.id === characterId
+              ? {
+                  ...c,
+                  animations: c.animations.map((a) =>
+                    a.id === animationId ? { ...a, ...patch, id: a.id } : a,
+                  ),
+                }
+              : c,
+          ),
+        });
+        applyProject(set, get, next, { history: true });
+      },
+
+      deleteAnimation(characterId, animationId) {
+        const project = get().project;
+        if (!project) return;
+        const character = project.characters.find((c) => c.id === characterId);
+        if (!character) return;
+        const clip = character.animations.find((a) => a.id === animationId);
+        const animations = character.animations.filter((a) => a.id !== animationId);
+        const transitions = character.stateMachine.transitions.filter(
+          (t) => t.from !== animationId && t.to !== animationId,
+        );
+        const defaultStateId =
+          character.stateMachine.defaultStateId === animationId
+            ? (animations[0]?.id ?? null)
+            : character.stateMachine.defaultStateId;
+        get().updateCharacter(characterId, {
+          animations,
+          stateMachine: { defaultStateId, transitions },
+        });
+        logger.info(
+          `Deleted animation "${clip?.name ?? animationId}" from "${character.name}"`,
+          'editor',
+        );
+      },
+
+      addTransition(characterId, from, to, trigger) {
+        const project = get().project;
+        if (!project) return;
+        const character = project.characters.find((c) => c.id === characterId);
+        if (!character) return;
+        const transition = createTransition(from, to, trigger);
+        get().updateCharacter(characterId, {
+          stateMachine: {
+            ...character.stateMachine,
+            transitions: [...character.stateMachine.transitions, transition],
+          },
+        });
+      },
+
+      removeTransition(characterId, transitionId) {
+        const project = get().project;
+        if (!project) return;
+        const character = project.characters.find((c) => c.id === characterId);
+        if (!character) return;
+        get().updateCharacter(characterId, {
+          stateMachine: {
+            ...character.stateMachine,
+            transitions: character.stateMachine.transitions.filter((t) => t.id !== transitionId),
+          },
+        });
+      },
+
+      setDefaultAnimation(characterId, animationId) {
+        const project = get().project;
+        if (!project) return;
+        const character = project.characters.find((c) => c.id === characterId);
+        if (!character) return;
+        get().updateCharacter(characterId, {
+          stateMachine: {
+            ...character.stateMachine,
+            defaultStateId: animationId,
+          },
+        });
+      },
+
+      openCharacterEditor(characterId) {
+        set({ characterEditorId: characterId });
+      },
+
+      /* ------------------------------------------------- placed characters */
+
+      addPlacedCharacter(characterId) {
+        const project = get().project;
+        if (!project) return;
+        const definition = project.characters.find((c) => c.id === characterId);
+        if (!definition) {
+          logger.warn('Cannot place a character that does not exist', 'editor');
+          return;
+        }
+        const scene = getActiveScene(project);
+        const entry = scene.walkAreas.find((a) => a.entryPoint)?.entryPoint;
+        const placed = createPlacedCharacter(characterId, scene, {
+          name: definition.name,
+          position: entry ? { ...entry } : { ...scene.spawnPoint },
+          speed: definition.settings.baseSpeed,
+          isPlayer: !scene.characters.some((c) => c.isPlayer),
+        });
+        if (isLayerLocked(scene, placed.layerId)) {
+          warnLocked(placed.layerId);
+          return;
+        }
+        withActiveScene((current) => ({
+          ...current,
+          characters: [...current.characters, placed],
+        }));
+        set({ ...EMPTY_SELECTION, selectedCharacterInstanceId: placed.id });
+        logger.info(
+          `Placed "${definition.name}" in scene "${scene.name}"${placed.isPlayer ? ' (player)' : ''}`,
+          'editor',
+        );
+      },
+
+      updatePlacedCharacter(instanceId, patch) {
+        const project = get().project;
+        if (!project) return;
+        const scene = getActiveScene(project);
+        const placed = scene.characters.find((c) => c.id === instanceId);
+        if (!placed) return;
+        if (isLayerLocked(scene, placed.layerId)) {
+          warnLocked(placed.layerId);
+          return;
+        }
+        withActiveScene((current) => ({
+          ...current,
+          characters: current.characters.map((c) => {
+            if (c.id !== instanceId) {
+              // Keep the single-player invariant when promoting another.
+              return patch.isPlayer ? { ...c, isPlayer: false } : c;
+            }
+            return { ...c, ...patch, id: c.id };
+          }),
+        }));
+      },
+
+      deletePlacedCharacter(instanceId) {
+        withActiveScene((scene) => ({
+          ...scene,
+          characters: scene.characters.filter((c) => c.id !== instanceId),
+        }));
+        if (get().selectedCharacterInstanceId === instanceId) {
+          set({ selectedCharacterInstanceId: null });
+        }
+        logger.info('Placed character removed from scene', 'editor');
+      },
+
+      duplicatePlacedCharacter(instanceId) {
+        const project = get().project;
+        if (!project) return;
+        const scene = getActiveScene(project);
+        const source = scene.characters.find((c) => c.id === instanceId);
+        if (!source || isLayerLocked(scene, source.layerId)) {
+          if (source) warnLocked(source.layerId);
+          return;
+        }
+        const copy: PlacedCharacter = {
+          ...source,
+          id: createId('placed'),
+          name: `${source.name} Copy`.slice(0, 120),
+          position: clampPoint(scene, {
+            x: source.position.x + 28,
+            y: source.position.y + 28,
+          }),
+          spawnPoint: source.spawnPoint ? { ...source.spawnPoint } : null,
+          isPlayer: false,
+        };
+        withActiveScene((current) => ({
+          ...current,
+          characters: [...current.characters, copy],
+        }));
+        set({ ...EMPTY_SELECTION, selectedCharacterInstanceId: copy.id });
+        logger.info(`Duplicated placed character "${copy.name}"`, 'editor');
+      },
+
+      selectCharacterInstance(instanceId) {
+        set({
+          selectedCharacterInstanceId: instanceId,
+          selectedEntityIds: [],
+          selectedHotspotId: null,
+          selectedWalkAreaId: null,
+          selectedWalkObstacleId: null,
+          selectedBackgroundId: null,
+          selectedLayerId: null,
+        });
+      },
+
       /* -------------------------------------------------------------- selection */
 
       selectEntities(ids) {
@@ -999,6 +1329,7 @@ export function createEditorStore(deps: EditorDeps) {
           selectedWalkObstacleId: null,
           selectedBackgroundId: null,
           selectedLayerId: null,
+          selectedCharacterInstanceId: null,
         });
       },
 
@@ -1022,6 +1353,7 @@ export function createEditorStore(deps: EditorDeps) {
           selectedWalkObstacleId: null,
           selectedBackgroundId: null,
           selectedLayerId: null,
+          selectedCharacterInstanceId: null,
         });
       },
 
@@ -1033,6 +1365,7 @@ export function createEditorStore(deps: EditorDeps) {
           selectedEntityIds: [],
           selectedBackgroundId: null,
           selectedLayerId: null,
+          selectedCharacterInstanceId: null,
         });
       },
 
@@ -1044,6 +1377,7 @@ export function createEditorStore(deps: EditorDeps) {
           selectedWalkObstacleId: null,
           selectedEntityIds: [],
           selectedLayerId: null,
+          selectedCharacterInstanceId: null,
         });
       },
 

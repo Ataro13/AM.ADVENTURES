@@ -25,7 +25,15 @@ import {
   polygonCentroid,
   snapPoint,
 } from '@am-adventure/scene-system';
-import type { Scene, SceneEntity, SceneHotspot, Vec2, WalkArea } from '@am-adventure/scene-system';
+import type {
+  PlacedCharacter,
+  Scene,
+  SceneEntity,
+  SceneHotspot,
+  Vec2,
+  WalkArea,
+} from '@am-adventure/scene-system';
+import { clipForKind, frameRect } from '@am-adventure/character-system';
 import { editorLogger, useEditorStore } from '../store/editorStore.js';
 
 export type ViewportTool =
@@ -52,6 +60,13 @@ const MIN_POLYGON_POINTS = 3;
 interface EntityDrag {
   dragStart: Vec2;
   starts: Record<string, Vec2>;
+  current: Vec2;
+}
+
+interface CharacterDrag {
+  instanceId: string;
+  dragStart: Vec2;
+  startPosition: Vec2;
   current: Vec2;
 }
 
@@ -117,12 +132,16 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
   const selectedWalkObstacleId = useEditorStore((s) => s.selectedWalkObstacleId);
   const selectedBackgroundId = useEditorStore((s) => s.selectedBackgroundId);
   const snapToGrid = useEditorStore((s) => s.snapToGrid);
+  const selectedCharacterInstanceId = useEditorStore((s) => s.selectedCharacterInstanceId);
+  const characterDefinitions = useEditorStore((s) => s.project?.characters ?? []);
 
   const [tool, setTool] = useState<ViewportTool>('select');
   const [entityDrag, setEntityDrag] = useState<EntityDrag | null>(null);
   const [bgDrag, setBgDrag] = useState<BackgroundDrag | null>(null);
   const [resizeDrag, setResizeDrag] = useState<ResizeDrag | null>(null);
   const [spawnDragPreview, setSpawnDragPreview] = useState<Vec2 | null>(null);
+  const [characterDrag, setCharacterDrag] = useState<CharacterDrag | null>(null);
+  const [debugNav, setDebugNav] = useState(false);
   const [draftPoints, setDraftPoints] = useState<Vec2[]>([]);
   const [draftRect, setDraftRect] = useState<DraftRect | null>(null);
   const [draftCircle, setDraftCircle] = useState<DraftRect | null>(null);
@@ -158,7 +177,7 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
       return;
     }
     setMountError(null);
-    void runtime.mount(host, sceneRef.current).then(
+    void runtime.mount(host, sceneRef.current, store().project?.characters ?? []).then(
       () => undefined,
       (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
@@ -177,7 +196,7 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
   useEffect(() => {
     const runtime = runtimeRef.current;
     if (runtime?.isMounted) {
-      runtime.setScene(scene);
+      runtime.setScene(scene, store().project?.characters ?? []);
     }
   }, [scene]);
 
@@ -381,6 +400,10 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
       setEntityDrag({ ...entityDrag, current: p });
       return;
     }
+    if (characterDrag) {
+      setCharacterDrag({ ...characterDrag, current: p });
+      return;
+    }
     if (bgDrag) {
       setBgDrag({
         ...bgDrag,
@@ -469,6 +492,15 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
       }
       state.moveEntities(positions);
       setEntityDrag(null);
+    }
+    if (characterDrag) {
+      state.updatePlacedCharacter(characterDrag.instanceId, {
+        position: {
+          x: characterDrag.startPosition.x + (characterDrag.current.x - characterDrag.dragStart.x),
+          y: characterDrag.startPosition.y + (characterDrag.current.y - characterDrag.dragStart.y),
+        },
+      });
+      setCharacterDrag(null);
     }
     if (bgDrag) {
       state.updateBackground(bgDrag.id, { offset: bgDrag.currentOffset });
@@ -560,6 +592,43 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
     }
     (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
     setEntityDrag({ dragStart: prepare(point), starts, current: prepare(point) });
+  }
+
+  function handleCharacterPointerDown(
+    event: React.PointerEvent<HTMLDivElement>,
+    placed: PlacedCharacter,
+  ): void {
+    if (tool !== 'select') {
+      return;
+    }
+    event.stopPropagation();
+    const point = clientToScene(event.clientX, event.clientY);
+    if (!point) {
+      return;
+    }
+    const state = store();
+    state.selectCharacterInstance(placed.id);
+    if (layerLocked(placed.layerId)) {
+      warnLocked(placed.layerId);
+      return;
+    }
+    (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
+    setCharacterDrag({
+      instanceId: placed.id,
+      dragStart: prepare(point),
+      startPosition: { ...placed.position },
+      current: prepare(point),
+    });
+  }
+
+  function characterDisplayPosition(placed: PlacedCharacter): Vec2 {
+    if (characterDrag && characterDrag.instanceId === placed.id) {
+      return {
+        x: characterDrag.startPosition.x + (characterDrag.current.x - characterDrag.dragStart.x),
+        y: characterDrag.startPosition.y + (characterDrag.current.y - characterDrag.dragStart.y),
+      };
+    }
+    return placed.position;
   }
 
   function handleResizePointerDown(
@@ -1260,6 +1329,73 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
               )}
             </svg>
 
+            {/* ------------------------------------------------------- characters */}
+            {[...scene.characters]
+              .sort((a, b) => getLayerIndex(scene, a.layerId) - getLayerIndex(scene, b.layerId))
+              .map((placed) => {
+                const definition = characterDefinitions.find((c) => c.id === placed.characterId);
+                const pos = characterDisplayPosition(placed);
+                const layer = scene.layers.find((l) => l.id === placed.layerId);
+                const sheet = definition?.spriteSheet ?? null;
+                const frameWidth = sheet?.frameWidth ?? 48;
+                const frameHeight = sheet?.frameHeight ?? 64;
+                const displayW = frameWidth * placed.scale;
+                const displayH = frameHeight * placed.scale;
+                const idleClip = definition
+                  ? (clipForKind(definition, 'idle') ?? definition.animations[0] ?? null)
+                  : null;
+                const frameIndex = idleClip?.frameIndices[0] ?? 0;
+                const rect = sheet?.image ? frameRect(sheet, frameIndex) : null;
+                const spriteStyle: React.CSSProperties | undefined =
+                  sheet?.image && rect
+                    ? {
+                        backgroundImage: `url(${sheet.image.dataUrl})`,
+                        backgroundSize: `${(sheet.image.width / rect.width) * 100}% ${(sheet.image.height / rect.height) * 100}%`,
+                        backgroundPosition: `${
+                          sheet.image.width > rect.width
+                            ? (rect.x / (sheet.image.width - rect.width)) * 100
+                            : 0
+                        }% ${
+                          sheet.image.height > rect.height
+                            ? (rect.y / (sheet.image.height - rect.height)) * 100
+                            : 0
+                        }%`,
+                        transform: placed.direction === 'left' ? 'scaleX(-1)' : undefined,
+                      }
+                    : undefined;
+                return (
+                  <div
+                    key={placed.id}
+                    className={`placed-character${
+                      placed.id === selectedCharacterInstanceId ? ' placed-character--selected' : ''
+                    }${layer?.locked ? ' placed-character--locked' : ''}`}
+                    style={{
+                      left: `${(((pos.x - displayW / 2) / scene.width) * 100).toFixed(3)}%`,
+                      top: `${(((pos.y - displayH) / scene.height) * 100).toFixed(3)}%`,
+                      width: `${((displayW / scene.width) * 100).toFixed(3)}%`,
+                      aspectRatio: `${frameWidth} / ${frameHeight}`,
+                    }}
+                    onPointerDown={(event) => handleCharacterPointerDown(event, placed)}
+                    title={`${definition?.name ?? placed.characterId} @ ${Math.round(pos.x)}, ${Math.round(pos.y)} — drag to move`}
+                    data-placed-character={placed.id}
+                  >
+                    {spriteStyle ? (
+                      <div className="placed-character__sprite" style={spriteStyle} />
+                    ) : (
+                      <div className="placed-character__placeholder" aria-hidden="true">
+                        {(definition?.name ?? '?').slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
+                    <span className="placed-character__label">
+                      {definition?.name ?? 'missing character'}
+                    </span>
+                    {placed.isPlayer && (
+                      <span className="placed-character__player-badge">PLAYER</span>
+                    )}
+                  </div>
+                );
+              })}
+
             {/* --------------------------------------------------------------- spawn */}
             <div
               className={`scene-frame__spawn${spawnDraggingRef.current ? ' scene-frame__spawn--dragging' : ''}`}
@@ -1281,7 +1417,7 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
         <span>
           Scene <strong>{scene.name}</strong> · {scene.width}×{scene.height} ·{' '}
           {scene.entities.length} entities · {scene.hotspots.length} hotspots ·{' '}
-          {scene.walkAreas.length} walk areas
+          {scene.walkAreas.length} walk areas · {scene.characters.length} characters
         </span>
         {selectedEntityCount > 0 && (
           <span>
@@ -1298,6 +1434,20 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
           Spawn ({Math.round(scene.spawnPoint.x)}, {Math.round(scene.spawnPoint.y)})
         </span>
         <span>{snapToGrid ? 'Snap 8px ON' : 'Snap OFF'}</span>
+        {isRuntimeVisible && (
+          <button
+            type="button"
+            className={`viewport__debug-toggle${debugNav ? ' viewport__debug-toggle--on' : ''}`}
+            onClick={() => {
+              const next = !debugNav;
+              setDebugNav(next);
+              runtimeRef.current?.setDebugNavigation(next);
+            }}
+            title="Toggle navigation debug overlay (pathfinding paths)"
+          >
+            Debug nav path
+          </button>
+        )}
       </div>
     </main>
   );

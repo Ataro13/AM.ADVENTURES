@@ -54,7 +54,7 @@ export default function App() {
   useEffect(() => {
     const runtime = runtimeRef.current;
     if (runtime?.isMounted) {
-      runtime.setScene(sceneRef.current);
+      runtime.setScene(sceneRef.current, projectRef.current.characters);
     }
   }, [project]);
 
@@ -76,7 +76,7 @@ export default function App() {
       runtime.play();
       return;
     }
-    void runtime.mount(host, sceneRef.current).then(
+    void runtime.mount(host, sceneRef.current, projectRef.current.characters).then(
       () => undefined,
       (cause: unknown) => {
         setError(cause instanceof Error ? cause.message : String(cause));

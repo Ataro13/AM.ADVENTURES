@@ -3,7 +3,9 @@ import type {
   BackgroundLayerKind,
   CircleHotspot,
   EntityKind,
+  CharacterDirection,
   LayerKind,
+  PlacedCharacter,
   PolygonHotspot,
   RectangleHotspot,
   Scene,
@@ -53,6 +55,47 @@ export function createScene(name = 'New Scene', options: CreateSceneOptions = {}
     entities: [],
     hotspots: [],
     walkAreas: [],
+    characters: [],
+  };
+}
+
+/* --------------------------------------------------------- placed characters */
+
+export interface CreatePlacedCharacterOptions {
+  name?: string;
+  position?: Vec2;
+  spawnPoint?: Vec2 | null;
+  scale?: number;
+  speed?: number;
+  direction?: CharacterDirection;
+  layerId?: string;
+  visible?: boolean;
+  depthScaleNear?: number;
+  depthScaleFar?: number;
+  isPlayer?: boolean;
+}
+
+/** Creates a placed-character instance of `characterId` inside `scene`. */
+export function createPlacedCharacter(
+  characterId: string,
+  scene: Scene,
+  options: CreatePlacedCharacterOptions = {},
+): PlacedCharacter {
+  const layerId = options.layerId ?? getLayerByKind(scene, 'characters').id;
+  return {
+    id: createId('placed'),
+    characterId,
+    name: options.name ?? 'Character',
+    position: options.position ?? { ...scene.spawnPoint },
+    spawnPoint: options.spawnPoint ?? null,
+    scale: options.scale ?? 1,
+    speed: options.speed ?? 150,
+    direction: options.direction ?? 'front',
+    layerId,
+    visible: options.visible ?? true,
+    depthScaleNear: options.depthScaleNear ?? 1,
+    depthScaleFar: options.depthScaleFar ?? 1,
+    isPlayer: options.isPlayer ?? false,
   };
 }
 

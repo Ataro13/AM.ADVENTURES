@@ -12,8 +12,12 @@ import {
   LayersIcon,
   LockIcon,
   LockOpenIcon,
+  PencilIcon,
   PlusIcon,
   SquareIcon,
+  UserIcon,
+  UserPlusIcon,
+  UsersIcon,
   TrashIcon,
   TypeIcon,
 } from '@am-adventure/ui-components';
@@ -21,6 +25,7 @@ import type { ComponentType } from 'react';
 import type { IconProps } from '@am-adventure/ui-components';
 import type { Project } from '@am-adventure/project-system';
 import type { BackgroundLayerKind, EntityKind, Scene } from '@am-adventure/scene-system';
+import { clipForKind } from '@am-adventure/character-system';
 import { useEditorStore } from '../store/editorStore.js';
 
 interface ProjectExplorerProps {
@@ -53,6 +58,7 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
   const selectedWalkObstacleId = useEditorStore((s) => s.selectedWalkObstacleId);
   const selectedBackgroundId = useEditorStore((s) => s.selectedBackgroundId);
   const selectedLayerId = useEditorStore((s) => s.selectedLayerId);
+  const selectedCharacterInstanceId = useEditorStore((s) => s.selectedCharacterInstanceId);
 
   const [renamingSceneId, setRenamingSceneId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -185,6 +191,9 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
           {layersFrontToBack.map((layer) => {
             const isSelected = layer.id === selectedLayerId;
             const entityCount = activeScene.entities.filter((e) => e.layerId === layer.id).length;
+            const characterCount = activeScene.characters.filter(
+              (c) => c.layerId === layer.id,
+            ).length;
             return (
               <li key={layer.id} className="explorer__layer-row">
                 <button
@@ -193,7 +202,7 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
                     isSelected ? 'explorer__item explorer__item--active' : 'explorer__item'
                   }
                   onClick={() => store().selectLayer(layer.id)}
-                  title={`${layer.kind} · ${entityCount} object(s)`}
+                  title={`${layer.kind} · ${entityCount} object(s) · ${characterCount} character(s)`}
                 >
                   <span className="explorer__item-label">{layer.name}</span>
                   <span className="explorer__item-meta">{layer.kind}</span>
@@ -392,6 +401,65 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
             })}
           </ul>
         )}
+        {activeScene.characters.length > 0 && (
+          <ul className="explorer__list explorer__placed-list">
+            {activeScene.characters.map((placed) => {
+              const characterDef = project.characters.find((c) => c.id === placed.characterId);
+              const layer = activeScene.layers.find((l) => l.id === placed.layerId);
+              const isSelected = placed.id === selectedCharacterInstanceId;
+              return (
+                <li key={placed.id} className="explorer__entity-row">
+                  <button
+                    type="button"
+                    className={
+                      isSelected ? 'explorer__item explorer__item--active' : 'explorer__item'
+                    }
+                    onClick={() => store().selectCharacterInstance(placed.id)}
+                    title={`${characterDef?.name ?? placed.characterId} · layer ${layer?.name ?? '?'}${placed.isPlayer ? ' · PLAYER' : ''}`}
+                  >
+                    <UserIcon width={13} height={13} />
+                    <span className="explorer__item-label">
+                      {characterDef ? characterDef.name : placed.characterId}
+                      {placed.isPlayer ? ' ★' : ''}
+                    </span>
+                    <span className="explorer__item-meta">
+                      {Math.round(placed.position.x)}, {Math.round(placed.position.y)}
+                    </span>
+                  </button>
+                  {characterDef && (
+                    <button
+                      type="button"
+                      className="explorer__entity-delete"
+                      title={`Edit character "${characterDef.name}"`}
+                      aria-label={`Edit character ${characterDef.name}`}
+                      onClick={() => store().openCharacterEditor(characterDef.id)}
+                    >
+                      <PencilIcon width={13} height={13} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title="Duplicate placement"
+                    aria-label="Duplicate placement"
+                    onClick={() => store().duplicatePlacedCharacter(placed.id)}
+                  >
+                    <CopyIcon width={13} height={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title="Delete placement"
+                    aria-label="Delete placement"
+                    onClick={() => store().deletePlacedCharacter(placed.id)}
+                  >
+                    <TrashIcon width={13} height={13} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
         <div className="explorer__add-row" aria-label="Add object">
           {ADD_KINDS.map(({ kind, label, Icon }) => (
             <Button
@@ -455,6 +523,101 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
                 </button>
               </li>
             ))}
+          </ul>
+        )}
+      </div>
+
+      {/* --------------------------------------------------------------- characters */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">
+            <UsersIcon width={13} height={13} /> Characters — {project.characters.length}
+          </span>
+          <Button
+            small
+            variant="ghost"
+            onClick={() => store().addCharacter()}
+            title="Create character (opens the Character Editor)"
+            aria-label="Create character"
+          >
+            <PlusIcon width={12} height={12} /> New
+          </Button>
+        </div>
+        {project.characters.length === 0 ? (
+          <p className="explorer__empty">
+            No characters yet. Create one, import a sprite sheet, add Idle/Walk animations, then
+            place it in the scene.
+          </p>
+        ) : (
+          <ul className="explorer__list">
+            {project.characters.map((character) => {
+              const placements = project.scenes.reduce(
+                (n, sc) => n + sc.characters.filter((c) => c.characterId === character.id).length,
+                0,
+              );
+              const idle = clipForKind(character, 'idle');
+              const walk = clipForKind(character, 'walk');
+              return (
+                <li key={character.id} className="explorer__entity-row">
+                  {character.portrait ? (
+                    <img
+                      className="explorer__char-thumb"
+                      src={character.portrait.dataUrl}
+                      alt=""
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <span
+                      className="explorer__char-thumb explorer__char-thumb--empty"
+                      aria-hidden="true"
+                    >
+                      <UserIcon width={16} height={16} />
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="explorer__item"
+                    onClick={() => store().openCharacterEditor(character.id)}
+                    title="Open in the character editor"
+                  >
+                    <span className="explorer__item-label">{character.name}</span>
+                    <span className="explorer__item-meta">
+                      {character.animations.length} anim · idle {idle ? 'yes' : 'no'} · walk{' '}
+                      {walk ? 'yes' : 'no'} · {placements} placed
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title={`Place "${character.name}" in this scene`}
+                    aria-label={`Place ${character.name} in scene`}
+                    onClick={() => store().addPlacedCharacter(character.id)}
+                  >
+                    <UserPlusIcon width={13} height={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title={`Duplicate "${character.name}"`}
+                    aria-label={`Duplicate ${character.name}`}
+                    onClick={() => store().duplicateCharacter(character.id)}
+                  >
+                    <CopyIcon width={13} height={13} />
+                  </button>
+                  <span className="explorer__entity-actions">
+                    <button
+                      type="button"
+                      className="explorer__entity-delete"
+                      title={`Delete "${character.name}" (removes all placements)`}
+                      aria-label={`Delete ${character.name}`}
+                      onClick={() => store().deleteCharacter(character.id)}
+                    >
+                      <TrashIcon width={13} height={13} />
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

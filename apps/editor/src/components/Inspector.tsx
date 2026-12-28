@@ -3,12 +3,15 @@ import { Button, CopyIcon, TrashIcon } from '@am-adventure/ui-components';
 import type { Project, ProjectSettings } from '@am-adventure/project-system';
 import type {
   BackgroundLayerKind,
+  CharacterDirection,
+  PlacedCharacter,
   Scene,
   SceneEntity,
   SceneHotspot,
-  SceneImage,
 } from '@am-adventure/scene-system';
+import { clipForKind } from '@am-adventure/character-system';
 import { editorLogger, getSelectionKind, useEditorStore } from '../store/editorStore.js';
+import { readImageFile } from '../lib/imageImport.js';
 
 interface InspectorProps {
   project: Project;
@@ -20,9 +23,6 @@ const BACKGROUND_LAYER_KINDS: Array<{ kind: BackgroundLayerKind; label: string }
   { kind: 'far-background', label: 'Far Background' },
   { kind: 'midground', label: 'Midground' },
 ];
-
-const MAX_BACKGROUND_FILE_BYTES = 8 * 1024 * 1024;
-const ACCEPTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 function parseNumber(value: string): number | null {
   const parsed = Number(value);
@@ -178,49 +178,6 @@ function ReadonlyField({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** Reads an image file into an embedded data URL + natural dimensions. */
-function readImageFile(file: File): Promise<SceneImage> {
-  return new Promise((resolve, reject) => {
-    if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
-      reject(
-        new Error(
-          `"${file.name}" is not a PNG, JPG or WebP image (type: ${file.type || 'unknown'})`,
-        ),
-      );
-      return;
-    }
-    if (file.size > MAX_BACKGROUND_FILE_BYTES) {
-      reject(
-        new Error(
-          `"${file.name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB — maximum is 8 MB (image is embedded in project.json)`,
-        ),
-      );
-      return;
-    }
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error(`Could not read "${file.name}"`));
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl.startsWith('data:image/')) {
-        reject(new Error(`"${file.name}" did not produce an image data URL`));
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        resolve({
-          name: file.name,
-          dataUrl,
-          width: img.naturalWidth,
-          height: img.naturalHeight,
-        });
-      };
-      img.onerror = () => reject(new Error(`"${file.name}" is not a readable image`));
-      img.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 /**
  * Right panel (Phase 02): always shows the real properties of the current
  * selection — hotspot, walkable area/obstacle, background layer, scene
@@ -234,6 +191,7 @@ export function Inspector({ project, scene }: InspectorProps) {
   const selectedWalkObstacleId = useEditorStore((s) => s.selectedWalkObstacleId);
   const selectedBackgroundId = useEditorStore((s) => s.selectedBackgroundId);
   const selectedLayerId = useEditorStore((s) => s.selectedLayerId);
+  const selectedCharacterInstanceId = useEditorStore((s) => s.selectedCharacterInstanceId);
   const kind = useEditorStore(getSelectionKind);
 
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -248,6 +206,17 @@ export function Inspector({ project, scene }: InspectorProps) {
   const layer = scene.layers.find((l) => l.id === selectedLayerId) ?? null;
   const entities = scene.entities.filter((e) => selectedEntityIds.includes(e.id));
   const entity: SceneEntity | null = entities.length === 1 ? entities[0]! : null;
+  const placedCharacter: PlacedCharacter | null =
+    scene.characters.find((c) => c.id === selectedCharacterInstanceId) ?? null;
+  const placedDefinition = placedCharacter
+    ? (project.characters.find((c) => c.id === placedCharacter.characterId) ?? null)
+    : null;
+
+  const patchPlaced = (patch: Partial<PlacedCharacter>): void => {
+    if (placedCharacter) {
+      state.updatePlacedCharacter(placedCharacter.id, patch);
+    }
+  };
 
   async function handleImageFile(file: File | undefined): Promise<void> {
     if (!file || !background) {
@@ -512,6 +481,176 @@ export function Inspector({ project, scene }: InspectorProps) {
       )}
 
       {/* ------------------------------------------------------------- BACKGROUND */}
+      {/* --------------------------------------------------------- CHARACTER */}
+      {kind === 'character' && placedCharacter && (
+        <section className="inspector__section" aria-label="Selected placed character">
+          <h3>Placed Character</h3>
+          {placedDefinition ? (
+            <>
+              <ReadonlyField label="Character" value={placedDefinition.name} />
+              <p className="inspector__hint">
+                {placedDefinition.animations.length} animations · idle{' '}
+                {clipForKind(placedDefinition, 'idle') ? 'yes' : 'MISSING'} · walk{' '}
+                {clipForKind(placedDefinition, 'walk') ? 'yes' : 'MISSING'} · base speed{' '}
+                {placedDefinition.settings.baseSpeed}
+              </p>
+            </>
+          ) : (
+            <p className="inspector__hint inspector__hint--error">
+              Orphaned placement — character definition "{placedCharacter.characterId}" no longer
+              exists.
+            </p>
+          )}
+          <ReadonlyField label="Instance ID" value={placedCharacter.id} />
+
+          <h4>Position (ground point)</h4>
+          <div className="field-row">
+            <NumberField
+              label="X"
+              value={placedCharacter.position.x}
+              onCommit={(x) => patchPlaced({ position: { x, y: placedCharacter.position.y } })}
+            />
+            <NumberField
+              label="Y"
+              value={placedCharacter.position.y}
+              onCommit={(y) => patchPlaced({ position: { x: placedCharacter.position.x, y } })}
+            />
+          </div>
+
+          <h4>Spawn point</h4>
+          {placedCharacter.spawnPoint ? (
+            <>
+              <div className="field-row">
+                <NumberField
+                  label="Spawn X"
+                  value={placedCharacter.spawnPoint.x}
+                  onCommit={(x) =>
+                    patchPlaced({
+                      spawnPoint: { x, y: placedCharacter.spawnPoint!.y },
+                    })
+                  }
+                />
+                <NumberField
+                  label="Spawn Y"
+                  value={placedCharacter.spawnPoint.y}
+                  onCommit={(y) =>
+                    patchPlaced({
+                      spawnPoint: { x: placedCharacter.spawnPoint!.x, y },
+                    })
+                  }
+                />
+              </div>
+              <Button small variant="ghost" onClick={() => patchPlaced({ spawnPoint: null })}>
+                Clear spawn point
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="inspector__hint">No explicit spawn — the position is used.</p>
+              <Button
+                small
+                variant="ghost"
+                onClick={() => patchPlaced({ spawnPoint: { ...placedCharacter.position } })}
+              >
+                Set spawn = position
+              </Button>
+            </>
+          )}
+
+          <div className="field-row">
+            <NumberField
+              label="Scale"
+              value={placedCharacter.scale}
+              min={0.1}
+              max={10}
+              step={0.05}
+              onCommit={(scale) => patchPlaced({ scale })}
+            />
+            <NumberField
+              label="Speed px/s (0 = definition)"
+              value={placedCharacter.speed}
+              min={0}
+              max={5000}
+              onCommit={(speed) => patchPlaced({ speed })}
+            />
+          </div>
+          <div className="field-row">
+            <NumberField
+              label="Depth scale near"
+              value={placedCharacter.depthScaleNear}
+              min={0.1}
+              max={3}
+              step={0.05}
+              onCommit={(depthScaleNear) => patchPlaced({ depthScaleNear })}
+            />
+            <NumberField
+              label="Depth scale far"
+              value={placedCharacter.depthScaleFar}
+              min={0.1}
+              max={3}
+              step={0.05}
+              onCommit={(depthScaleFar) => patchPlaced({ depthScaleFar })}
+            />
+          </div>
+
+          <label className="field">
+            <span>Direction / facing</span>
+            <select
+              value={placedCharacter.direction}
+              onChange={(event) =>
+                patchPlaced({ direction: event.target.value as CharacterDirection })
+              }
+            >
+              {(['left', 'right', 'front', 'back'] as CharacterDirection[]).map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Layer</span>
+            <select
+              value={placedCharacter.layerId}
+              onChange={(event) => patchPlaced({ layerId: event.target.value })}
+            >
+              {scene.layers.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name} ({l.kind}){l.locked ? ' — locked' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <CheckboxField
+            label="Player character (only one per scene)"
+            checked={placedCharacter.isPlayer}
+            onChange={(isPlayer) => patchPlaced({ isPlayer })}
+          />
+
+          <div className="inspector__actions">
+            {placedDefinition && (
+              <Button small onClick={() => state.openCharacterEditor(placedDefinition.id)}>
+                Edit character…
+              </Button>
+            )}
+            <Button
+              small
+              variant="ghost"
+              onClick={() => state.duplicatePlacedCharacter(placedCharacter.id)}
+            >
+              <CopyIcon width={13} height={13} /> Duplicate placement
+            </Button>
+            <Button
+              small
+              variant="danger"
+              onClick={() => state.deletePlacedCharacter(placedCharacter.id)}
+            >
+              <TrashIcon width={13} height={13} /> Remove placement
+            </Button>
+          </div>
+        </section>
+      )}
+
       {kind === 'background' && background && (
         <section className="inspector__section" aria-label="Selected background">
           <h3>Background Layer</h3>

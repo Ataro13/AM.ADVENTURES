@@ -19,6 +19,7 @@ export {
   LockIcon,
   LockOpenIcon,
   PauseIcon,
+  PencilIcon,
   PlayIcon,
   PlusIcon,
   RedoIcon,
@@ -28,6 +29,9 @@ export {
   TrashIcon,
   TypeIcon,
   UndoIcon,
+  UserIcon,
+  UserPlusIcon,
+  UsersIcon,
   XIcon,
 } from './icons.js';
 export type { IconProps } from './icons.js';

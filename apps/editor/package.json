@@ -2,7 +2,7 @@
   "name": "@am-adventure/editor",
   "version": "0.1.0",
   "private": true,
-  "description": "AM.ADVENTURE Editor — desktop tool (Tauri 2 + React + Vite) for creating point & click adventures.",
+  "description": "AM.ADVENTURE Editor \u2014 desktop tool (Tauri 2 + React + Vite) for creating point & click adventures.",
   "type": "module",
   "main": "./src/main.tsx",
   "scripts": {
@@ -14,6 +14,7 @@
     "tauri:build": "tauri build"
   },
   "dependencies": {
+    "@am-adventure/character-system": "workspace:*",
     "@am-adventure/core": "workspace:*",
     "@am-adventure/project-system": "workspace:*",
     "@am-adventure/renderer": "workspace:*",

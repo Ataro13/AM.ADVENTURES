@@ -18,6 +18,7 @@
     "paths": {
       "@am-adventure/core": ["packages/core/src/index.ts"],
       "@am-adventure/scene-system": ["packages/scene-system/src/index.ts"],
+      "@am-adventure/character-system": ["packages/character-system/src/index.ts"],
       "@am-adventure/project-system": ["packages/project-system/src/index.ts"],
       "@am-adventure/renderer": ["packages/renderer/src/index.ts"],
       "@am-adventure/ui-components": ["packages/ui-components/src/index.ts"]

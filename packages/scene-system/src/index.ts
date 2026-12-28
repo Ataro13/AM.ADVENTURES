@@ -1,11 +1,13 @@
 export {
   BackgroundLayerKindSchema,
+  CharacterDirectionSchema,
   CircleHotspotSchema,
   EntityKindSchema,
   HexColorSchema,
   IdSchema,
   LAYER_KINDS,
   LayerKindSchema,
+  PlacedCharacterSchema,
   PolygonHotspotSchema,
   RectangleHotspotSchema,
   SceneBackgroundSchema,
@@ -22,9 +24,11 @@ export {
 } from './schema.js';
 export type {
   BackgroundLayerKind,
+  CharacterDirection,
   CircleHotspot,
   EntityKind,
   LayerKind,
+  PlacedCharacter,
   PolygonHotspot,
   RectangleHotspot,
   Scene,
@@ -45,6 +49,7 @@ export {
   createBackgroundLayer,
   createCircleHotspot,
   createEntity,
+  createPlacedCharacter,
   createPolygonHotspot,
   createRectangleHotspot,
   createScene,
@@ -57,6 +62,7 @@ export type {
   CreateBackgroundOptions,
   CreateEntityOptions,
   CreateHotspotOptions,
+  CreatePlacedCharacterOptions,
   CreateSceneOptions,
 } from './defaults.js';
 export {
