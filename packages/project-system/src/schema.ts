@@ -16,7 +16,7 @@ export const ProjectSettingsSchema = z.object({
   windowWidth: z.number().int().min(800).max(7680).default(1280),
   windowHeight: z.number().int().min(450).max(4320).default(720),
   /** Background color applied to newly created scenes. */
-  defaultBackgroundColor: HexColorSchema.default('#1b2a41'),
+  defaultBackgroundColor: HexColorSchema.default('#111114'),
 });
 
 export const ProjectSchema = z

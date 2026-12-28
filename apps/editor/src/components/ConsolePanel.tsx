@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { formatLogEntry } from '@am-adventure/core';
 import type { LogEntry } from '@am-adventure/core';
-import { Button } from '@am-adventure/ui-components';
+import { Button, ChevronDownIcon, ChevronUpIcon } from '@am-adventure/ui-components';
 
 interface ConsolePanelProps {
   entries: LogEntry[];
@@ -37,7 +37,11 @@ export function ConsolePanel({
         >
           <span>Console</span>
           <span className="console__count">{entries.length}</span>
-          <span aria-hidden="true">{collapsed ? '▴' : '▾'}</span>
+          {collapsed ? (
+            <ChevronUpIcon width={14} height={14} aria-hidden="true" />
+          ) : (
+            <ChevronDownIcon width={14} height={14} aria-hidden="true" />
+          )}
         </button>
         {!collapsed && (
           <Button small variant="ghost" onClick={onClear} title="Clear console">

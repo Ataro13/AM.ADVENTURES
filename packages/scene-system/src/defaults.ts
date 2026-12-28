@@ -3,7 +3,7 @@ import type { EntityKind, Scene, SceneEntity, Vec2 } from './schema.js';
 
 export const DEFAULT_SCENE_WIDTH = 1280;
 export const DEFAULT_SCENE_HEIGHT = 720;
-export const DEFAULT_SCENE_BACKGROUND = '#1b2a41';
+export const DEFAULT_SCENE_BACKGROUND = '#111114';
 
 export interface CreateSceneOptions {
   width?: number;

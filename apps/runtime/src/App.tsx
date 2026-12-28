@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MemoryLogger } from '@am-adventure/core';
-import { Button } from '@am-adventure/ui-components';
+import { Button, FolderOpenIcon, PauseIcon, PlayIcon, StopIcon } from '@am-adventure/ui-components';
 import { createProject, getActiveSceneHelper, parseProjectJson } from './projectLoad.js';
 import type { Project } from '@am-adventure/project-system';
 import { PhaserRuntime } from '@am-adventure/renderer';
@@ -130,15 +130,17 @@ export default function App() {
 
         <div className="runtime-controls" role="group" aria-label="Runtime controls">
           <Button variant="play" disabled={isPlaying} onClick={handlePlay}>
-            ▶ Play
+            <PlayIcon width={13} height={13} /> Play
           </Button>
-          <Button variant="primary" disabled={!isPlaying} onClick={handlePause}>
-            ❚❚ Pause
+          <Button disabled={!isPlaying} onClick={handlePause}>
+            <PauseIcon width={13} height={13} /> Pause
           </Button>
           <Button variant="danger" disabled={!isPlaying && !isPaused} onClick={handleStop}>
-            ■ Stop
+            <StopIcon width={13} height={13} /> Stop
           </Button>
-          <Button onClick={() => fileInputRef.current?.click()}>Load project.json…</Button>
+          <Button onClick={() => fileInputRef.current?.click()}>
+            <FolderOpenIcon width={14} height={14} /> Load project.json…
+          </Button>
           <span className={`runtime-badge runtime-badge--${runtimeState}`}>
             {runtimeState.toUpperCase()}
           </span>
@@ -163,7 +165,11 @@ export default function App() {
               )}
             </div>
           )}
-          {isPaused && <div className="runtime-paused-label">❚❚ Paused</div>}
+          {isPaused && (
+            <div className="runtime-paused-label">
+              <PauseIcon width={13} height={13} /> Paused
+            </div>
+          )}
         </div>
 
         <aside className="runtime-log" aria-label="Runtime log">

@@ -6,7 +6,7 @@ import { PROJECT_FORMAT_VERSION } from './schema.js';
 export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
   windowWidth: 1280,
   windowHeight: 720,
-  defaultBackgroundColor: '#1b2a41',
+  defaultBackgroundColor: '#111114',
 };
 
 export function nowIso(): string {

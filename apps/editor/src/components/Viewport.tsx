@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AlertTriangleIcon, PauseIcon, PlayIcon } from '@am-adventure/ui-components';
 import { PhaserRuntime } from '@am-adventure/renderer';
 import type { RuntimeState } from '@am-adventure/renderer';
 import type { Scene, SceneEntity, Vec2 } from '@am-adventure/scene-system';
@@ -85,9 +86,11 @@ export function Viewport({
   }, [isRuntimeVisible, runtimeState]);
 
   // Stop destroys the Phaser game and shows the editable preview again.
+  // Guarded by isMounted so entering "stopped" before any Play (project
+  // creation, scene switches, StrictMode remounts) stays silent.
   useEffect(() => {
-    if (runtimeState === 'stopped') {
-      runtimeRef.current?.stop();
+    if (runtimeState === 'stopped' && runtimeRef.current?.isMounted) {
+      runtimeRef.current.stop();
     }
   }, [runtimeState]);
 
@@ -165,10 +168,18 @@ export function Viewport({
         <span className="viewport__spacer" />
         {isRuntimeVisible ? (
           <span className="viewport__mode viewport__mode--runtime">
-            {runtimeState === 'playing' ? '▶ Runtime (Phaser)' : '❚❚ Runtime paused'}
+            {runtimeState === 'playing' ? (
+              <>
+                <PlayIcon width={11} height={11} /> Runtime (Phaser)
+              </>
+            ) : (
+              <>
+                <PauseIcon width={11} height={11} /> Runtime paused
+              </>
+            )}
           </span>
         ) : (
-          <span className="viewport__mode">✎ Editing — press Play to run Phaser</span>
+          <span className="viewport__mode">Editing — press Play to run Phaser</span>
         )}
       </div>
 
@@ -178,7 +189,8 @@ export function Viewport({
             <div ref={hostRef} className="viewport__phaser-host" />
             {mountError && (
               <div className="viewport__error" role="alert">
-                Runtime failed to start: {mountError}
+                <AlertTriangleIcon width={15} height={15} />
+                <span>Runtime failed to start: {mountError}</span>
               </div>
             )}
           </div>

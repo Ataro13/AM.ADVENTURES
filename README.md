@@ -142,4 +142,7 @@ Rust (MSVC target) + Visual Studio Build Tools + WebView2, затем
   Editor/Runtime, зависимости пакетов, принятые решения.
 - [docs/PHASE-01-REPORT.md](docs/PHASE-01-REPORT.md) — отчёт по Phase 01:
   чеклист задач, критерии приёмки, тесты, известные ограничения.
+- [docs/PHASE-01-FINAL-ACCEPTANCE.md](docs/PHASE-01-FINAL-ACCEPTANCE.md) —
+  финальная приёмка Phase 01: архитектура, E2E, Tauri, black/yellow
+  дизайн-система, скриншоты (Phase 02 не начата).
 - [docs/BUILD-WINDOWS.md](docs/BUILD-WINDOWS.md) — сборка desktop-версии.

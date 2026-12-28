@@ -35,8 +35,8 @@ describe('toRenderModel', () => {
 describe('hexToNumber', () => {
   it('parses hex colors', () => {
     expect(hexToNumber('#ff0000')).toBe(0xff0000);
-    expect(hexToNumber('#1b2a41')).toBe(0x1b2a41);
-    expect(hexToNumber('nope')).toBe(0x1b2a41);
+    expect(hexToNumber('#202025')).toBe(0x202025);
+    expect(hexToNumber('nope')).toBe(0x111114);
   });
 });
 

@@ -1,4 +1,4 @@
-import { Button } from '@am-adventure/ui-components';
+import { Button, TrashIcon } from '@am-adventure/ui-components';
 import type { Project, ProjectSettings } from '@am-adventure/project-system';
 import type { Scene, SceneEntity } from '@am-adventure/scene-system';
 
@@ -186,7 +186,7 @@ export function Inspector({
           />
 
           <Button variant="danger" small onClick={() => onDeleteEntity(entity.id)}>
-            Delete entity
+            <TrashIcon width={13} height={13} /> Delete entity
           </Button>
           <p className="inspector__hint">Tip: drag the entity in the viewport to move it.</p>
         </section>

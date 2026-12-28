@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CheckIcon } from '@am-adventure/ui-components';
 
 export interface MenuItemDef {
   id: string;
@@ -93,7 +94,9 @@ export function MenuBar({ menus, onAction }: MenuBarProps) {
                     disabled={item.disabled}
                     onClick={() => handleItem(item)}
                   >
-                    <span className="menu__item-check">{item.checked ? '✓' : ''}</span>
+                    <span className="menu__item-check">
+                      {item.checked ? <CheckIcon width={13} height={13} /> : null}
+                    </span>
                     <span className="menu__item-label">{item.label}</span>
                     {item.shortcut && <span className="menu__item-shortcut">{item.shortcut}</span>}
                   </button>

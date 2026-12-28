@@ -1,4 +1,15 @@
-import { Button } from '@am-adventure/ui-components';
+import {
+  Button,
+  CircleIcon,
+  CrosshairIcon,
+  LayersIcon,
+  PlusIcon,
+  SquareIcon,
+  TrashIcon,
+  TypeIcon,
+} from '@am-adventure/ui-components';
+import type { ComponentType } from 'react';
+import type { IconProps } from '@am-adventure/ui-components';
 import type { Project } from '@am-adventure/project-system';
 import type { EntityKind, Scene } from '@am-adventure/scene-system';
 
@@ -13,11 +24,11 @@ interface ProjectExplorerProps {
   onDeleteEntity(entityId: string): void;
 }
 
-const ADD_KINDS: Array<{ kind: EntityKind; label: string }> = [
-  { kind: 'rectangle', label: '+ Rect' },
-  { kind: 'circle', label: '+ Circle' },
-  { kind: 'label', label: '+ Label' },
-  { kind: 'spawn', label: '+ Spawn' },
+const ADD_KINDS: Array<{ kind: EntityKind; label: string; Icon: ComponentType<IconProps> }> = [
+  { kind: 'rectangle', label: 'Rect', Icon: SquareIcon },
+  { kind: 'circle', label: 'Circle', Icon: CircleIcon },
+  { kind: 'label', label: 'Label', Icon: TypeIcon },
+  { kind: 'spawn', label: 'Spawn', Icon: CrosshairIcon },
 ];
 
 export function ProjectExplorer({
@@ -48,9 +59,17 @@ export function ProjectExplorer({
 
       <div className="explorer__section">
         <div className="explorer__section-row">
-          <span className="explorer__section-title">Scenes</span>
-          <Button small variant="ghost" onClick={onAddScene} title="Add scene">
-            +
+          <span className="explorer__section-title explorer__section-title--icon">
+            <LayersIcon width={13} height={13} /> Scenes
+          </span>
+          <Button
+            small
+            variant="ghost"
+            onClick={onAddScene}
+            title="Add scene"
+            aria-label="Add scene"
+          >
+            <PlusIcon width={14} height={14} />
           </Button>
         </div>
         <ul className="explorer__list">
@@ -114,16 +133,22 @@ export function ProjectExplorer({
                   aria-label={`Delete ${entity.name}`}
                   onClick={() => onDeleteEntity(entity.id)}
                 >
-                  ×
+                  <TrashIcon width={13} height={13} />
                 </button>
               </li>
             ))}
           </ul>
         )}
         <div className="explorer__add-row" aria-label="Add entity">
-          {ADD_KINDS.map(({ kind, label }) => (
-            <Button key={kind} small onClick={() => onAddEntity(kind)} title={`Add ${kind}`}>
-              {label}
+          {ADD_KINDS.map(({ kind, label, Icon }) => (
+            <Button
+              key={kind}
+              small
+              onClick={() => onAddEntity(kind)}
+              title={`Add ${kind} entity`}
+              aria-label={`Add ${kind} entity`}
+            >
+              <Icon width={13} height={13} /> {label}
             </Button>
           ))}
         </div>

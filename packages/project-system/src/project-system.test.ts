@@ -75,7 +75,7 @@ describe('migrations', () => {
     if (migrated.ok) {
       expect(migrated.value.formatVersion).toBe(1);
       expect(migrated.value.activeSceneId).toBe('scene_old');
-      expect(migrated.value.scenes[0]?.backgroundColor).toBe('#1b2a41');
+      expect(migrated.value.scenes[0]?.backgroundColor).toBe('#111114');
       expect(migrated.value.scenes[0]?.entities[0]?.color).toBe('#3b82f6');
     }
   });

@@ -61,7 +61,7 @@ export function toRenderModel(scene: Scene): RenderModel {
 /** Parses a `#RRGGBB` string into a Phaser-friendly 0xRRGGBB number. */
 export function hexToNumber(hex: string): number {
   const parsed = Number.parseInt(hex.replace('#', ''), 16);
-  return Number.isNaN(parsed) ? 0x1b2a41 : parsed;
+  return Number.isNaN(parsed) ? 0x111114 : parsed;
 }
 
 export interface RuntimeCallbacks {

@@ -1,8 +1,13 @@
+/*
+ * AM.ADVENTURE design tokens (black & yellow identity).
+ * Host apps define these on :root; fallbacks below keep the primitives
+ * branded even outside the editor/runtime shells.
+ */
 .am-btn {
   appearance: none;
-  border: 1px solid #2b3a52;
-  background: #1c2636;
-  color: #dbe4f0;
+  border: 1px solid var(--am-border, #303036);
+  background: var(--am-elevated, #202025);
+  color: var(--am-text, #f5f5f5);
   border-radius: 6px;
   padding: 6px 12px;
   font:
@@ -19,21 +24,28 @@
   transition:
     background 120ms ease,
     border-color 120ms ease,
+    color 120ms ease,
     transform 60ms ease;
   white-space: nowrap;
 }
 
 .am-btn:hover:not(:disabled) {
-  background: #24344c;
-  border-color: #3a5173;
+  background: var(--am-elevated-2, #26262c);
+  border-color: #3f3f47;
 }
 
 .am-btn:active:not(:disabled) {
   transform: translateY(1px);
+  background: var(--am-panel, #17171b);
+}
+
+.am-btn:focus-visible {
+  outline: 2px solid var(--am-yellow, #ffd400);
+  outline-offset: 1px;
 }
 
 .am-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
@@ -42,37 +54,72 @@
   font-size: 12px;
 }
 
+/* Primary action: brand yellow, black label. */
 .am-btn--primary {
-  background: #2f5fb3;
-  border-color: #3d74d6;
-  color: #fff;
+  background: var(--am-yellow, #ffd400);
+  border-color: var(--am-yellow, #ffd400);
+  color: #0b0b0d;
+  font-weight: 600;
 }
 
 .am-btn--primary:hover:not(:disabled) {
-  background: #3a6cc4;
+  background: var(--am-yellow-hover, #ffe34d);
+  border-color: var(--am-yellow-hover, #ffe34d);
 }
 
+.am-btn--primary:active:not(:disabled) {
+  background: #f0c600;
+  border-color: #f0c600;
+}
+
+/* Transport Play: same brand treatment, kept distinct from Pause/Stop. */
 .am-btn--play {
-  background: #1f7a3d;
-  border-color: #2ea043;
-  color: #fff;
+  background: var(--am-yellow, #ffd400);
+  border-color: var(--am-yellow, #ffd400);
+  color: #0b0b0d;
+  font-weight: 700;
 }
 
 .am-btn--play:hover:not(:disabled) {
-  background: #25944a;
+  background: var(--am-yellow-hover, #ffe34d);
+  border-color: var(--am-yellow-hover, #ffe34d);
+}
+
+.am-btn--play:active:not(:disabled) {
+  background: #f0c600;
+  border-color: #f0c600;
 }
 
 .am-btn--danger {
-  background: #7a2b26;
-  border-color: #b0483e;
-  color: #fff;
+  background: rgba(240, 82, 82, 0.08);
+  border-color: rgba(240, 82, 82, 0.55);
+  color: #f05252;
+}
+
+.am-btn--danger:hover:not(:disabled) {
+  background: rgba(240, 82, 82, 0.16);
+  border-color: #f05252;
 }
 
 .am-btn--ghost {
   background: transparent;
   border-color: transparent;
+  color: var(--am-text-secondary, #a1a1aa);
 }
 
 .am-btn--ghost:hover:not(:disabled) {
-  background: #24344c;
+  background: var(--am-elevated, #202025);
+  border-color: transparent;
+  color: var(--am-text, #f5f5f5);
+}
+
+.am-icon {
+  display: block;
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .am-btn {
+    transition: none;
+  }
 }

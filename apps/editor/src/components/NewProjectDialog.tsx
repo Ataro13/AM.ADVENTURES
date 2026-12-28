@@ -12,7 +12,7 @@ export function NewProjectDialog({ onCreate, onClose }: NewProjectDialogProps) {
   const [name, setName] = useState('Untitled Adventure');
   const [windowWidth, setWindowWidth] = useState(1280);
   const [windowHeight, setWindowHeight] = useState(720);
-  const [background, setBackground] = useState('#1b2a41');
+  const [background, setBackground] = useState('#111114');
 
   function submit(): void {
     const trimmed = name.trim();

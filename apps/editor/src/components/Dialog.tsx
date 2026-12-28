@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { XIcon } from '@am-adventure/ui-components';
 
 interface DialogProps {
   title: string;
@@ -25,8 +26,9 @@ export function Dialog({ title, children, onClose }: DialogProps) {
             className="dialog__close"
             onClick={onClose}
             aria-label="Close dialog"
+            title="Close"
           >
-            ×
+            <XIcon width={16} height={16} />
           </button>
         </div>
         <div className="dialog__body">{children}</div>

@@ -264,6 +264,7 @@ export class PhaserRuntime {
 
   /** Destroys the Phaser game and returns to the stopped state. */
   stop(): void {
+    const wasMounted = this.game !== null;
     if (this.game) {
       this.game.destroy(true);
       this.game = null;
@@ -271,7 +272,11 @@ export class PhaserRuntime {
     this.redrawFn = null;
     this.modelRef = null;
     this.setState('stopped');
-    this.log('info', 'Runtime stopped');
+    // Only log a real teardown: stop() is also called defensively on
+    // unmounts/remounts where nothing was ever mounted.
+    if (wasMounted) {
+      this.log('info', 'Runtime stopped');
+    }
   }
 
   /** Pushes a new scene document into the mounted runtime (if any). */

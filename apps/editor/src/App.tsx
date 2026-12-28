@@ -314,6 +314,7 @@ export default function App() {
     return (
       <div className="splash" role="status">
         <div className="splash__logo">AM</div>
+        <div className="splash__spinner" aria-hidden="true" />
         <p>AM.ADVENTURE is starting…</p>
         {hiddenFileInput}
       </div>

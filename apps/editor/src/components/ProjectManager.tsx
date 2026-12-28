@@ -1,5 +1,5 @@
 import type { RecentProject } from '@am-adventure/project-system';
-import { Button } from '@am-adventure/ui-components';
+import { Button, FilePlusIcon, FolderOpenIcon, XIcon } from '@am-adventure/ui-components';
 
 interface ProjectManagerProps {
   recents: RecentProject[];
@@ -42,9 +42,11 @@ export function ProjectManager({
 
         <div className="manager__actions">
           <Button variant="primary" onClick={onNew}>
-            New Project…
+            <FilePlusIcon width={15} height={15} /> New Project…
           </Button>
-          <Button onClick={onOpenFile}>Open Project…</Button>
+          <Button onClick={onOpenFile}>
+            <FolderOpenIcon width={15} height={15} /> Open Project…
+          </Button>
         </div>
         <p className="manager__hint">
           Projects are stored as <code>project.json</code> files. The editor also keeps an autosave,
@@ -80,7 +82,7 @@ export function ProjectManager({
                     aria-label={`Remove ${entry.name} from recent projects`}
                     title="Remove from recent"
                   >
-                    ×
+                    <XIcon width={14} height={14} />
                   </button>
                 </li>
               ))}

@@ -111,6 +111,18 @@ Layout главного окна:
 - Панели Explorer/Inspector/Console включаются/выключаются через меню
   Window; горячие клавиши: Ctrl+S/O/N/Z/Y, Space (Play/Pause), Delete.
 
+## Дизайн-система (black & yellow)
+
+Интерфейс оформлен в фирменной чёрно-жёлтой системе на CSS-токенах
+(`--bg #0B0B0D`, `--panel #17171B`, `--elevated #202025`, `--border #303036`,
+`--yellow #FFD400`, `--text #F5F5F5`, `--text-secondary #A1A1AA`,
+`--muted #686872`, `--success #35C982`, `--error #F05252`,
+`--warning #FFB547`); токены объявлены в `:root` editor/runtime,
+`ui-components` использует их через `--am-*` алиасы. Жёлтый — только
+акцент (Play, активные строки, выделение, фокус). Иконки — единый
+SVG-набор в `ui-components` (без эмодзи). Полный перечень токенов и
+правил — в `docs/PHASE-01-FINAL-ACCEPTANCE.md` (раздел 5).
+
 ## Технологический стек (зафиксирован)
 
 TypeScript (strict) · React 18 · Vite 6 · Tauri 2 · Phaser 3 · Zustand 5 ·

@@ -17,7 +17,20 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: {
+        ...devices['Desktop Chrome'],
+        // Optional: point Playwright at a preinstalled Chromium build
+        // (e.g. PW_EXECUTABLE_PATH=/path/to/chromium in sandboxed CI where
+        // `playwright install` cannot reach the Playwright CDN).
+        ...(process.env.PW_EXECUTABLE_PATH
+          ? {
+              launchOptions: {
+                executablePath: process.env.PW_EXECUTABLE_PATH,
+                args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+              },
+            }
+          : {}),
+      },
     },
   ],
   webServer: process.env.E2E_BASE_URL
