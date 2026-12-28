@@ -695,3 +695,50 @@ test('block 02: asset browser — registry list, search, import, remove, persist
 
   expect(errors).toEqual([]);
 });
+
+const TINY_WAV_BASE64 =
+  'UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAnbO7tJ+BY01ESl98mrG7tqKFZ09ESFt4lq+7t6WJalFER1l0k626uaiNblRFRlZxj6q5uquQcVZGRVNtjKe4uq2UdVlHRFFpiKS3u6+XeVxJRE5mhKG1u7KbfV9KRExjgJ60vLSegGNMREpffZuyu7WhhGZORElceZevu7ekiGlRREdZdZSturinjG1TRUZWcZCrurmqj3FWRkVUbo2oubqtk3RZR0RRaomlt7uvlnhbSERPZ4WitruxmnxfSkRNY4GftLuznYBiTERLYH6csru1oINlTkRJXXqYsLu3pIdpUERIWnaVrru4potsUkVGV3KRq7q5qY5wVUZFVG+Oqbm6rJJzWEdFUmuKpri7rpZ3W0hEUGiGo7a7sZl7XkpETWSCoLW7s5x/YUtES2F/nLO7taCCZE1ESl57mbG7tqOGaFBESFt3lq67uKaKa1JFR1hzkqy6uamOb1RFRlVwjqm5uquRcldGRVJsi6a4u66VdlpIRFBph6S3u7CYel1JRE5lg6C1u7KcfmBLRExif52zu7SfgWNNREpffJqxu7aihWdPREhbeJavu7eliWpRREdZdJOturmojW5URUZWcY+qubqrkHFWRkVTbYynuLqtlHVZR0RRaYikt7uvl3lcSUROZoShtbuym31fSkRMY4CetLy0noBjTERKX32bsru1oYRmTkRJXHmXr7u3pIhpUURHWXWUrbq4p4xtU0VGVnGQq7q5qo9xVkZFVG6NqLm6rZN0WUdEUWqJpbe7r5Z4W0hET2eFora7sZp8X0pETWOBn7S7s52AYkxES2B+nLK7taCDZU5ESV16mLC7t6SHaVBESFp2la67uKaLbFJFRldykau6uamOcFVGRVRvjqm5uqySc1hHRVJriqa4u66Wd1tIRFBohqO2u7GZe15KRE1kgqC1u7Ocf2FLREthf5yzu7WggmRNREpee5mxu7ajhmhQREhbd5auu7imimtSRUdYc5Ksurmpjm9URUZVcI6pubqrkXJXRkVSbIumuLuulXZaSERQaYekt7uwmHpdSUROZYOgtbuynH5gS0RMYg==';
+
+test('block 03: audio cues — demo cues, import, runtime door creak plays', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await createProject(page, 'Audio E2E');
+
+  const explorer = page.getByLabel('Project explorer');
+  await expect(explorer.getByText('Audio — 2')).toBeVisible();
+  await expect(explorer.getByLabel('Audio cue name creak')).toBeVisible();
+  await explorer.getByLabel('Audio cue name creak').scrollIntoViewIfNeeded();
+
+  // Import a new cue payload (also registers the asset).
+  await explorer.locator('input[type="file"][aria-label="Import audio cue file"]').setInputFiles({
+    name: 'bell.wav',
+    mimeType: 'audio/wav',
+    buffer: Buffer.from(TINY_WAV_BASE64, 'base64'),
+  });
+  await expect(explorer.getByLabel('Audio cue name bell.wav')).toBeVisible({ timeout: 15000 });
+  await explorer.getByLabel('Audio bus for bell.wav').selectOption({ label: 'ambience' });
+  await expect(explorer.getByLabel('Audio bus for bell.wav')).toHaveValue('ambience');
+  await page.screenshot({ path: 'docs/screenshots/block03-audio-cues.png' });
+
+  // Runtime: the demo door's `creak` sound response now resolves to a cue
+  // with a real payload and plays through the audio engine (console keeps
+  // the legacy Sound line; no page errors from playback).
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const canvas = page.locator('.viewport__phaser-host canvas');
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(box!.x + box!.width * 0.875, box!.y + box!.height * 0.55);
+  const consolePanel = page.getByLabel('Console');
+  await expect(consolePanel.getByText(/Sound: "creak"/)).toBeVisible({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+
+  // Imported cue persists via autosave.
+  await page.reload();
+  await expect(page.getByLabel('Project explorer')).toBeVisible();
+  await expect(page.getByLabel('Project explorer').getByText('Audio — 3')).toBeVisible();
+
+  expect(errors).toEqual([]);
+});

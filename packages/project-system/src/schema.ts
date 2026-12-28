@@ -9,6 +9,7 @@ import {
 } from '@am-adventure/inventory-system';
 import { HexColorSchema, IdSchema, SceneSchema } from '@am-adventure/scene-system';
 import { AssetDefinitionSchema } from '@am-adventure/asset-system';
+import { AudioCueSchema, AudioSettingsSchema } from '@am-adventure/audio-system';
 
 /**
  * `project.json` document schema.
@@ -77,6 +78,14 @@ export const ProjectSchema = z
     assets: z.array(AssetDefinitionSchema).max(1024).default([]),
     /** Minimum runtime version able to open this project (Block 2). */
     engineCompatibility: EngineCompatibilitySchema.default(() => ({})),
+    /** Audio cues referenced by name from sounds/dialogues/items (Block 3). Additive + zod-defaulted; v4 unchanged. */
+    audioCues: z.array(AudioCueSchema).max(256).default([]),
+    /** Master/bus volumes and mute for playback (Block 3). */
+    audioSettings: AudioSettingsSchema.default(() => ({
+      masterVolume: 1,
+      muted: false,
+      busVolumes: { music: 1, sfx: 1, voice: 1, ambience: 1 },
+    })),
   })
   .superRefine((project, ctx) => {
     if (!project.scenes.some((scene) => scene.id === project.activeSceneId)) {
@@ -206,6 +215,17 @@ export const ProjectSchema = z
           });
         }
       }
+    }
+    const cueIds = new Set<string>();
+    for (const cue of project.audioCues) {
+      if (cueIds.has(cue.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `duplicate audio cue id "${cue.id}"`,
+          path: ['audioCues'],
+        });
+      }
+      cueIds.add(cue.id);
     }
     const assetIds = new Set<string>();
     for (const asset of project.assets) {

@@ -18,6 +18,7 @@
     "paths": {
       "@am-adventure/core": ["packages/core/src/index.ts"],
       "@am-adventure/asset-system": ["packages/asset-system/src/index.ts"],
+      "@am-adventure/audio-system": ["packages/audio-system/src/index.ts"],
       "@am-adventure/scene-system": ["packages/scene-system/src/index.ts"],
       "@am-adventure/character-system": ["packages/character-system/src/index.ts"],
       "@am-adventure/interaction-system": ["packages/interaction-system/src/index.ts"],

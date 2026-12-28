@@ -17,6 +17,7 @@
     "build": "tsc --noEmit"
   },
   "dependencies": {
+    "@am-adventure/audio-system": "workspace:*",
     "@am-adventure/character-system": "workspace:*",
     "@am-adventure/core": "workspace:*",
     "@am-adventure/dialogue-system": "workspace:*",

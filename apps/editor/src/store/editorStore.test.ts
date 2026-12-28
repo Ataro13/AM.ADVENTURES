@@ -675,3 +675,40 @@ describe('editor store — Block 2 asset registry', () => {
     expect(store.getState().project!.assets.some((a) => a.id === used.id)).toBe(true);
   });
 });
+
+describe('editor store — Block 3 audio cues', () => {
+  const WAV = 'data:audio/wav;base64,UklGRiY=';
+
+  it('demo ships creak/thud cues; CRUD + settings merge work', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Audio Demo', {});
+    const state = () => store.getState();
+    expect(state().project!.audioCues.map((c) => c.name)).toEqual(
+      expect.arrayContaining(['creak', 'thud']),
+    );
+    expect(state().project!.audioCues.every((c) => c.dataUrl?.startsWith('data:audio/'))).toBe(
+      true,
+    );
+
+    state().addAudioCue();
+    const added = state().project!.audioCues.at(-1)!;
+    expect(added.dataUrl).toBeNull();
+
+    state().importAudioCue('click.wav', WAV);
+    const click = state().project!.audioCues.find((c) => c.name === 'click.wav')!;
+    expect(click).toBeDefined();
+    expect(state().project!.assets.some((a) => a.name === 'click.wav')).toBe(true);
+
+    state().updateAudioCue(click.id, { name: 'click', bus: 'music', loop: true, volume: 0.3 });
+    const patched = state().project!.audioCues.find((c) => c.id === click.id)!;
+    expect(patched).toMatchObject({ name: 'click', bus: 'music', loop: true, volume: 0.3 });
+
+    state().setAudioSettings({ masterVolume: 0.5, busVolumes: { sfx: 0.25 } });
+    expect(state().project!.audioSettings.masterVolume).toBe(0.5);
+    expect(state().project!.audioSettings.busVolumes.sfx).toBe(0.25);
+    expect(state().project!.audioSettings.busVolumes.music).toBe(1);
+
+    state().deleteAudioCue(click.id);
+    expect(state().project!.audioCues.some((c) => c.id === click.id)).toBe(false);
+  });
+});

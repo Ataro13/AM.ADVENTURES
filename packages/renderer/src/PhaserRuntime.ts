@@ -53,6 +53,8 @@ import type {
   InteractionResponse,
   InteractionVerb,
 } from '@am-adventure/interaction-system';
+import { AudioEngine } from '@am-adventure/audio-system';
+import type { AudioSettings } from '@am-adventure/audio-system';
 import { polygonCentroid } from '@am-adventure/scene-system';
 import type { PlacedCharacter, Scene, Vec2 } from '@am-adventure/scene-system';
 import type Phaser from 'phaser';
@@ -67,6 +69,7 @@ import {
 } from './types.js';
 import { PARALLAX_SMOOTHING } from './types.js';
 import type {
+  AudioRuntimeData,
   HoverInteractionInfo,
   DialogueRuntimeData,
   InventoryRuntimeData,
@@ -173,6 +176,7 @@ export class PhaserRuntime {
   } = { current: null };
   /** Phase 06: dialogue graphs + locale (seeded at mount). */
   private dialogues: readonly Dialogue[] = [];
+  private audioEngine = new AudioEngine();
   private dialogueLocale = 'en';
   private dialogueActiveFlag = false;
   private dialogueApiRef: {
@@ -273,6 +277,36 @@ export class PhaserRuntime {
     this.dialogueLocale = locale || 'en';
   }
 
+  /**
+   * Plays a cue by id/name through the audio engine (Block 3) and always
+   * forwards the legacy `onSound` host notification. Returns whether a
+   * payload actually started playing. Unknown/payload-less cues simply
+   * resolve to false — consoles keep working exactly as before.
+   */
+  playSound(name: string): boolean {
+    const started = this.audioEngine.play(name);
+    this.callbacks.onSound?.(name);
+    return started;
+  }
+
+  /** Updates master/bus volumes live (Block 3). */
+  setAudioSettings(settings: AudioSettings): void {
+    this.audioEngine.setSettings(settings);
+  }
+
+  /** Stops every currently playing cue (Block 3). */
+  stopAllAudio(): void {
+    this.audioEngine.stopAll();
+  }
+
+  private emitSound(name: string): void {
+    this.playSound(name);
+  }
+
+  private seedAudio(data: AudioRuntimeData): void {
+    this.audioEngine.seed(data.cues, data.settings);
+  }
+
   private seedDialogues(data: DialogueRuntimeData): void {
     this.dialogues = data.dialogues;
     this.dialogueLocale = data.locale || 'en';
@@ -299,6 +333,7 @@ export class PhaserRuntime {
     allScenes?: readonly Scene[],
     inventoryData?: InventoryRuntimeData,
     dialoguesData?: DialogueRuntimeData,
+    audioData?: AudioRuntimeData,
   ): Promise<void> {
     this.charactersRef.current = characters;
     this.scenesRegistry = allScenes ? [...allScenes] : [scene];
@@ -307,6 +342,9 @@ export class PhaserRuntime {
     }
     if (dialoguesData) {
       this.seedDialogues(dialoguesData);
+    }
+    if (audioData) {
+      this.seedAudio(audioData);
     }
     if (this.game) {
       this.setScene(scene, characters);
@@ -648,7 +686,7 @@ export class PhaserRuntime {
       const sound = viaCombine ? def.sounds.combine : def.sounds.pickup;
       if (sound) {
         this.log('info', `Sound: "${sound}"`);
-        this.callbacks.onSound?.(sound);
+        this.emitSound(sound);
       }
       if (!viaCombine && def.animations.pickup) {
         const player = playerRuntime();
@@ -694,7 +732,7 @@ export class PhaserRuntime {
         );
         if (resultDef?.sounds.combine) {
           this.log('info', `Sound: "${resultDef.sounds.combine}"`);
-          this.callbacks.onSound?.(resultDef.sounds.combine);
+          this.emitSound(resultDef.sounds.combine);
         }
         if (this.selectedItemId && countItem(this.inventoryState, this.selectedItemId) === 0) {
           this.selectedItemId = null;
@@ -808,7 +846,7 @@ export class PhaserRuntime {
           }
           case 'sound': {
             this.log('info', `Sound: "${resp.name}"`);
-            this.callbacks.onSound?.(resp.name);
+            this.emitSound(resp.name);
             break;
           }
           case 'dialog': {
@@ -1020,7 +1058,7 @@ export class PhaserRuntime {
               : null;
             if (effect.voice) {
               this.log('info', `Sound: "${effect.voice}"`);
-              this.callbacks.onSound?.(effect.voice);
+              this.emitSound(effect.voice);
             }
             this.callbacks.onDialogueChange?.({
               dialogueId: dialogue.id,
@@ -1060,7 +1098,7 @@ export class PhaserRuntime {
           }
           case 'play-sound': {
             this.log('info', `Sound: "${effect.sound}"`);
-            this.callbacks.onSound?.(effect.sound);
+            this.emitSound(effect.sound);
             break;
           }
           case 'play-animation': {
@@ -1428,7 +1466,7 @@ export class PhaserRuntime {
             this.log('info', `Used "${itemDef.name}" on "${hotspot.name}"`);
             if (itemDef.sounds.use) {
               this.log('info', `Sound: "${itemDef.sounds.use}"`);
-              this.callbacks.onSound?.(itemDef.sounds.use);
+              this.emitSound(itemDef.sounds.use);
             }
             if (itemDef.animations.use) {
               playClipByKind(rt, itemDef.animations.use);
@@ -1991,6 +2029,7 @@ export class PhaserRuntime {
 
   /** Destroys the Phaser game and returns to the stopped state. */
   stop(): void {
+    this.audioEngine.stopAll();
     const wasMounted = this.game !== null;
     if (this.game) {
       this.game.destroy(true);

@@ -13,6 +13,8 @@ import {
 } from '@am-adventure/project-system';
 import { registerAsset, registerAssets } from '@am-adventure/asset-system';
 import type { EmbeddedAssetCandidate } from '@am-adventure/asset-system';
+import { createAudioCue } from '@am-adventure/audio-system';
+import type { AudioCue, AudioSettings } from '@am-adventure/audio-system';
 import type {
   Project,
   ProjectSettings,
@@ -205,6 +207,17 @@ export interface EditorState {
   registerEmbeddedAssets(): void;
   renameAsset(assetId: string, name: string): void;
   removeAsset(assetId: string): void;
+
+  /* audio cues (Block 3) */
+  addAudioCue(): void;
+  importAudioCue(name: string, dataUrl: string): void;
+  updateAudioCue(cueId: string, patch: Partial<AudioCue>): void;
+  deleteAudioCue(cueId: string): void;
+  setAudioSettings(patch: {
+    masterVolume?: number;
+    muted?: boolean;
+    busVolumes?: Partial<AudioSettings['busVolumes']>;
+  }): void;
 
   /* selection */
   selectEntities(ids: string[]): void;
@@ -1703,6 +1716,68 @@ export function createEditorStore(deps: EditorDeps) {
         });
         applyProject(set, get, next, { history: true });
         logger.info(`Removed asset "${asset.name}" from the registry`, 'editor');
+      },
+
+      addAudioCue() {
+        const project = get().project;
+        if (!project) return;
+        const cue = createAudioCue(`cue-${project.audioCues.length + 1}`);
+        const next = touchProject({ ...project, audioCues: [...project.audioCues, cue] });
+        applyProject(set, get, next, { history: true });
+        logger.info(`Created audio cue "${cue.name}" (no payload yet)`, 'editor');
+      },
+
+      importAudioCue(name, dataUrl) {
+        const project = get().project;
+        if (!project) return;
+        const cue = createAudioCue(name, { dataUrl });
+        const assets = registerAsset(project.assets, { name, dataUrl }).assets;
+        const next = touchProject({
+          ...project,
+          audioCues: [...project.audioCues, cue],
+          assets,
+        });
+        applyProject(set, get, next, { history: true });
+        logger.info(`Imported audio cue "${cue.name}"`, 'editor');
+      },
+
+      updateAudioCue(cueId, patch) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          audioCues: project.audioCues.map((cue) =>
+            cue.id === cueId ? { ...cue, ...patch, id: cue.id } : cue,
+          ),
+        });
+        applyProject(set, get, next, { history: true });
+      },
+
+      deleteAudioCue(cueId) {
+        const project = get().project;
+        if (!project) return;
+        const cue = project.audioCues.find((c) => c.id === cueId);
+        if (!cue) return;
+        const next = touchProject({
+          ...project,
+          audioCues: project.audioCues.filter((c) => c.id !== cueId),
+        });
+        applyProject(set, get, next, { history: true });
+        logger.info(`Deleted audio cue "${cue.name}"`, 'editor');
+      },
+
+      setAudioSettings(patch) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          audioSettings: {
+            ...project.audioSettings,
+            ...patch,
+            busVolumes: { ...project.audioSettings.busVolumes, ...(patch.busVolumes ?? {}) },
+          },
+        });
+        applyProject(set, get, next, { history: true });
       },
 
       updateDialogue(dialogueId, dialogue) {

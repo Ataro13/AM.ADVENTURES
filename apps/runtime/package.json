@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@am-adventure/audio-system": "workspace:*",
     "@am-adventure/core": "workspace:*",
     "@am-adventure/dialogue-system": "workspace:*",
     "@am-adventure/interaction-system": "workspace:*",

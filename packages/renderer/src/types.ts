@@ -18,6 +18,7 @@ import type {
   ItemCombination,
   ItemDefinition,
 } from '@am-adventure/inventory-system';
+import type { AudioCue, AudioSettings } from '@am-adventure/audio-system';
 
 /**
  * Pure render-model mapping from a scene document (format v2).
@@ -514,6 +515,12 @@ export interface InventoryRuntimeData {
   items: readonly ItemDefinition[];
   combinations: readonly ItemCombination[];
   initialState: InventoryState;
+}
+
+/** Audio cues + settings handed to the runtime at mount (Block 3). */
+export interface AudioRuntimeData {
+  cues: readonly AudioCue[];
+  settings: AudioSettings;
 }
 
 /** Dialogue graphs + active locale handed to the runtime at mount (Phase 06). */

@@ -37,7 +37,7 @@ function boundary(files, forbidden, message) {
 }
 
 const forbidAm = (...allowed) =>
-  DOMAIN.concat(['core', 'renderer', 'ui-components', 'asset-system'])
+  DOMAIN.concat(['core', 'renderer', 'ui-components', 'asset-system', 'audio-system'])
     .filter((name) => !allowed.includes(name))
     .map(AM);
 
@@ -113,7 +113,11 @@ export default tseslint.config(
   // Project composition root for documents: all domain systems, never hosts.
   boundary(
     ['packages/project-system/src/**/*.ts'],
-    [...forbidAm(...DOMAIN, 'core', 'project-system', 'asset-system'), ...HOST_ONLY, 'phaser'],
+    [
+      ...forbidAm(...DOMAIN, 'core', 'project-system', 'asset-system', 'audio-system'),
+      ...HOST_ONLY,
+      'phaser',
+    ],
     'project-system composes domain systems only; no renderer/UI/hosts.',
   ),
   // Asset registry is a leaf too (core only); project-system composes it.
@@ -121,6 +125,12 @@ export default tseslint.config(
     ['packages/asset-system/src/**/*.ts'],
     [...forbidAm('core', 'asset-system'), ...HOST_ONLY, 'phaser'],
     'asset-system is a leaf: only @am-adventure/core may be imported.',
+  ),
+  // Audio is a leaf too (core only); project-system composes it, renderer plays it.
+  boundary(
+    ['packages/audio-system/src/**/*.ts'],
+    [...forbidAm('core', 'audio-system'), ...HOST_ONLY, 'phaser'],
+    'audio-system is a leaf: only @am-adventure/core may be imported.',
   ),
   // Renderer: domain systems + Phaser; never the document composer, React or Tauri.
   boundary(

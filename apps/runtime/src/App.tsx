@@ -138,6 +138,10 @@ export default function App() {
           dialogues: projectRef.current.dialogues,
           locale: localeRef.current,
         },
+        {
+          cues: projectRef.current.audioCues,
+          settings: projectRef.current.audioSettings,
+        },
       )
       .then(
         () => undefined,

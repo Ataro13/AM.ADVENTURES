@@ -25,9 +25,12 @@
       запрет удаления используемых). PARTIAL по ADR-002: слоты пока несут
       встроенные payload'ы, ссылки по `assetId` мигрируют поэтапно;
       relink missing — когда появятся missing-ассеты из импорта.
-- [ ] **Block 3 — Audio System.** Пакет `audio-system` + WebAudio:
-      шины music/SFX/voice/ambience, loop/fade/volume/mute; подключение
-      существующих имён звуков и voice-полей диалогов (VO per locale).
+- [x] **Block 3 — Audio System.** Пакет `audio-system` (кью/шины/настройки,
+      браузерный движок HTMLAudio: loop/fade-in/volume/mute, stop/bus/all),
+      поля проекта `audioCues`/`audioSettings` (аддитивно, формат v4),
+      рантайм играет по именам из звуковых ответов/диалогов/предметов с
+      сохранением legacy `onSound`; редакторская секция Audio (CRUD +
+      импорт файлов). Демо-кью `creak`/`thud` с реальными WAV-пейлоадами.
 - [ ] **Block 4 — Visual Logic Engine (ядро).** Пакет `event-system`:
       типизированные узлы (Events/Conditions/Actions/Flow/Data),
       переменные, подграфы, валидация графа, интерпретатор с trace.

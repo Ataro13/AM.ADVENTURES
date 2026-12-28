@@ -798,6 +798,108 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
         </p>
       </div>
 
+      {/* --------------------------------------------------------------- audio (Block 3) */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">Audio — {project.audioCues.length}</span>
+          <span className="explorer__section-actions">
+            <label
+              className="explorer__inline-action"
+              title="Import an audio file as a new cue (name = file name)"
+            >
+              <input
+                type="file"
+                accept="audio/*,.wav,.mp3,.ogg,.m4a"
+                style={{ display: 'none' }}
+                aria-label="Import audio cue file"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (!file) return;
+                  if (file.size > 15 * 1024 * 1024) {
+                    return; // oversized files are refused (15 MB import limit)
+                  }
+                  const reader = new FileReader();
+                  reader.onload = () =>
+                    store().importAudioCue(file.name, String(reader.result ?? ''));
+                  reader.readAsDataURL(file);
+                }}
+              />
+              Import
+            </label>
+            <Button
+              small
+              variant="ghost"
+              onClick={() => store().addAudioCue()}
+              title="Create an empty audio cue (payload-less cues are silent)"
+              aria-label="Add audio cue"
+            >
+              <PlusIcon width={12} height={12} /> Cue
+            </Button>
+          </span>
+        </div>
+        {project.audioCues.length === 0 ? (
+          <p className="explorer__empty">
+            No audio cues yet. Sound responses and dialogue voice lines reference cues by name.
+          </p>
+        ) : (
+          <ul className="explorer__list">
+            {project.audioCues.map((cue) => (
+              <li key={cue.id} className="explorer__entity-row">
+                <span
+                  className="explorer__item"
+                  title={cue.dataUrl ? 'Has payload' : 'No payload — silent'}
+                >
+                  <input
+                    className="audio-cue__name"
+                    defaultValue={cue.name}
+                    aria-label={`Audio cue name ${cue.name}`}
+                    onBlur={(event) => store().updateAudioCue(cue.id, { name: event.target.value })}
+                  />
+                  <select
+                    className="audio-cue__bus"
+                    value={cue.bus}
+                    aria-label={`Audio bus for ${cue.name}`}
+                    onChange={(event) =>
+                      store().updateAudioCue(cue.id, {
+                        bus: event.target.value as typeof cue.bus,
+                      })
+                    }
+                  >
+                    <option value="music">music</option>
+                    <option value="sfx">sfx</option>
+                    <option value="voice">voice</option>
+                    <option value="ambience">ambience</option>
+                  </select>
+                  <label className="audio-cue__loop" title="Loop playback">
+                    <input
+                      type="checkbox"
+                      checked={cue.loop}
+                      aria-label={`Loop ${cue.name}`}
+                      onChange={(event) =>
+                        store().updateAudioCue(cue.id, { loop: event.target.checked })
+                      }
+                    />
+                    loop
+                  </label>
+                </span>
+                <span className="explorer__entity-actions">
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title="Delete audio cue"
+                    aria-label={`Remove audio cue ${cue.name}`}
+                    onClick={() => store().deleteAudioCue(cue.id)}
+                  >
+                    <TrashIcon width={13} height={13} />
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       {/* --------------------------------------------------------------- dialogues */}
       <div className="explorer__section">
         <div className="explorer__section-row">
