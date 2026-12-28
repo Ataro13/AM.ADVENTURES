@@ -13,9 +13,11 @@
       `ARCHITECTURE.md`, созданы `ROADMAP.md` + `KNOWN-LIMITATIONS.md`.
       Критерий «Windows-сборка реально запущена» — **NOT TESTED** в этой
       среде (нет Rust/Windows); снятие NOT TESTED требует Windows-машины/CI.
-- [ ] **Block 1 — ADR формата проекта и ассетов.** DECISIONS.md +
-      PROJECT-FORMAT.md: single-file vs папка, asset registry (ID+hash),
-      `apps/player`, модель параллакса (зафиксирована в Block 0).
+- [x] **Block 1 — ADR формата проекта и ассетов.** `docs/DECISIONS.md`
+      (ADR-001…005) + `docs/PROJECT-FORMAT.md`: авторский формат остаётся
+      одним файлом (папка — на экспорте), asset registry с hash,
+      `apps/player` отложен до Block 11, параллакс = игрок-якорь,
+      скриптинг без eval.
 - [ ] **Block 2 — Asset System + Asset Browser.** Пакет `asset-system`:
       реестр с ID/hash/метаданными, поиск/теги/превью/usage в редакторе,
       relink missing, дедупликация. Критерий: ассеты ссылаются по ID,
