@@ -19,6 +19,7 @@ import type {
   ItemDefinition,
 } from '@am-adventure/inventory-system';
 import type { AudioCue, AudioSettings } from '@am-adventure/audio-system';
+import type { VisualGraph } from '@am-adventure/event-system';
 
 /**
  * Pure render-model mapping from a scene document (format v2).
@@ -521,6 +522,11 @@ export interface InventoryRuntimeData {
 export interface AudioRuntimeData {
   cues: readonly AudioCue[];
   settings: AudioSettings;
+}
+
+/** Visual Logic graphs handed to the runtime at mount (Block 4). */
+export interface VisualRuntimeData {
+  graphs: readonly VisualGraph[];
 }
 
 /** Dialogue graphs + active locale handed to the runtime at mount (Phase 06). */

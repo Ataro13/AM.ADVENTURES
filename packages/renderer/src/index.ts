@@ -28,4 +28,5 @@ export type {
   RenderWalkModel,
   RuntimeCallbacks,
   RuntimeState,
+  VisualRuntimeData,
 } from './types.js';

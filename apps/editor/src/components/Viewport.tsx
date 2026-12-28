@@ -237,6 +237,7 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
           : undefined,
         projectNow ? { dialogues: projectNow.dialogues, locale: projectNow.locale } : undefined,
         projectNow ? { cues: projectNow.audioCues, settings: projectNow.audioSettings } : undefined,
+        projectNow ? { graphs: projectNow.visualGraphs } : undefined,
       )
       .then(
         () => undefined,

@@ -37,7 +37,14 @@ function boundary(files, forbidden, message) {
 }
 
 const forbidAm = (...allowed) =>
-  DOMAIN.concat(['core', 'renderer', 'ui-components', 'asset-system', 'audio-system'])
+  DOMAIN.concat([
+    'core',
+    'renderer',
+    'ui-components',
+    'asset-system',
+    'audio-system',
+    'event-system',
+  ])
     .filter((name) => !allowed.includes(name))
     .map(AM);
 
@@ -114,7 +121,14 @@ export default tseslint.config(
   boundary(
     ['packages/project-system/src/**/*.ts'],
     [
-      ...forbidAm(...DOMAIN, 'core', 'project-system', 'asset-system', 'audio-system'),
+      ...forbidAm(
+        ...DOMAIN,
+        'core',
+        'project-system',
+        'asset-system',
+        'audio-system',
+        'event-system',
+      ),
       ...HOST_ONLY,
       'phaser',
     ],
@@ -131,6 +145,12 @@ export default tseslint.config(
     ['packages/audio-system/src/**/*.ts'],
     [...forbidAm('core', 'audio-system'), ...HOST_ONLY, 'phaser'],
     'audio-system is a leaf: only @am-adventure/core may be imported.',
+  ),
+  // Visual Logic core is a leaf too (core only); project composes, renderer executes.
+  boundary(
+    ['packages/event-system/src/**/*.ts'],
+    [...forbidAm('core', 'event-system'), ...HOST_ONLY, 'phaser'],
+    'event-system is a leaf: only @am-adventure/core may be imported.',
   ),
   // Renderer: domain systems + Phaser; never the document composer, React or Tauri.
   boundary(

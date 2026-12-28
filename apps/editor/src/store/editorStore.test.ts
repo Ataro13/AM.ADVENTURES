@@ -712,3 +712,36 @@ describe('editor store — Block 3 audio cues', () => {
     expect(state().project!.audioCues.some((c) => c.id === click.id)).toBe(false);
   });
 });
+
+describe('editor store — Block 4 visual logic graphs', () => {
+  it('demo ships the door graph; CRUD, variables and subgraph cascade work', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('VL Demo', {});
+    const state = () => store.getState();
+    const demo = state().project!.visualGraphs.find((g) => g.name.includes('Door latch'))!;
+    expect(demo).toBeDefined();
+    expect(demo.nodes.some((n) => n.kind === 'event')).toBe(true);
+    expect(demo.variables).toHaveLength(1);
+
+    state().addVisualVariable(demo.id, 'counter', 'number');
+    expect(state().project!.visualGraphs.find((g) => g.id === demo.id)!.variables).toHaveLength(2);
+
+    // Duplicate opens the editor on the copy.
+    state().duplicateVisualGraph(demo.id);
+    expect(state().project!.visualGraphs).toHaveLength(2);
+    expect(state().visualEditorId).not.toBe(demo.id);
+    const copyId = state().visualEditorId!;
+
+    // Point the copy's subgraph node at the demo, then delete the demo:
+    // the subgraph node must be cleaned up.
+    const copy = state().project!.visualGraphs.find((g) => g.id === copyId)!;
+    state().updateVisualGraph({
+      ...copy,
+      nodes: [...copy.nodes, { id: 'node_sub_ref', name: '', kind: 'subgraph', graphId: demo.id }],
+    });
+    state().deleteVisualGraph(demo.id);
+    const survivor = state().project!.visualGraphs.find((g) => g.id === copyId)!;
+    expect(survivor.nodes.some((n) => n.kind === 'subgraph')).toBe(false);
+    expect(state().visualEditorId).toBe(copyId);
+  });
+});

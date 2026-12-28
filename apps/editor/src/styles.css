@@ -3215,3 +3215,270 @@ li:has(.audio-cue__name) {
 .audio-cue__name {
   flex: 1 1 110px;
 }
+
+/* ------------------------------------------------- visual logic editor (Block 4) */
+
+.vl-editor__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vl-editor {
+  width: min(1180px, 96vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.vl-editor__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+.vl-editor__name {
+  width: 320px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.vl-editor__enabled {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.vl-editor__spacer {
+  flex: 1;
+}
+
+.vl-editor__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.vl-editor__close:hover {
+  color: var(--text);
+  border-color: var(--yellow);
+}
+
+.vl-editor__body {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr) 300px;
+  gap: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.vl-editor__variables,
+.vl-editor__nodes,
+.vl-editor__side {
+  padding: 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.vl-editor__variables {
+  border-right: 1px solid var(--border-soft);
+}
+
+.vl-editor__side {
+  border-left: 1px solid var(--border-soft);
+}
+
+.vl-editor h3 {
+  margin: 14px 0 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.vl-editor h3:first-child {
+  margin-top: 0;
+}
+
+.vl-editor ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vl-editor input,
+.vl-editor select {
+  min-width: 0;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.vl-editor__empty {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.vl-editor__variables li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vl-editor__var-name {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.vl-editor__var-type {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.vl-editor__mini {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.vl-editor__mini:hover {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.vl-editor__add-var,
+.vl-editor__add-edge,
+.vl-editor__preview-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.vl-editor__node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--elevated);
+}
+
+.vl-editor__node-kind {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--yellow-dim);
+  color: var(--yellow);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vl-editor__node-name {
+  flex: 1 1 130px;
+  font-weight: 600;
+}
+
+.vl-editor__action-fields,
+.vl-editor__branch-fields {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.vl-editor__node-detail {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.vl-editor__edge-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.vl-editor__issues li {
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-soft);
+  background: var(--elevated);
+}
+
+.vl-editor__issue--error {
+  color: var(--error);
+}
+
+.vl-editor__issue--warning {
+  color: var(--warning);
+}
+
+.vl-editor__ok {
+  color: var(--success);
+  font-size: 12px;
+}
+
+.vl-editor__preview-output {
+  margin: 10px 0 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 300px;
+  overflow-y: auto;
+}

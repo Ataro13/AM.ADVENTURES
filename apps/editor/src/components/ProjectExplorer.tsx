@@ -962,6 +962,68 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
         )}
       </div>
 
+      {/* ----------------------------------------------------------- visual logic (Block 4) */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">
+            Visual Logic — {project.visualGraphs.length}
+          </span>
+          <Button
+            small
+            variant="ghost"
+            onClick={() => store().addVisualGraph()}
+            title="Create a Visual Logic graph (opens the VL editor)"
+            aria-label="Create visual graph"
+          >
+            <PlusIcon width={12} height={12} /> New
+          </Button>
+        </div>
+        {project.visualGraphs.length === 0 ? (
+          <p className="explorer__empty">
+            No visual graphs yet. Event graphs react to game events — try opening the demo door.
+          </p>
+        ) : (
+          <ul className="explorer__list">
+            {project.visualGraphs.map((graph) => (
+              <li key={graph.id} className="explorer__entity-row">
+                <button
+                  type="button"
+                  className="explorer__item"
+                  onClick={() => store().openVisualGraphEditor(graph.id)}
+                  title="Open in the Visual Logic editor"
+                >
+                  <span className="explorer__item-label">{graph.name}</span>
+                  <span className="explorer__item-meta">
+                    {graph.nodes.length} nodes · {graph.edges.length} edges ·{' '}
+                    {graph.variables.length} vars{graph.enabled ? '' : ' · disabled'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="explorer__entity-delete"
+                  title="Duplicate visual graph"
+                  aria-label="Duplicate visual graph"
+                  onClick={() => store().duplicateVisualGraph(graph.id)}
+                >
+                  <CopyIcon width={13} height={13} />
+                </button>
+                <span className="explorer__entity-actions">
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title="Delete visual graph"
+                    aria-label="Delete visual graph"
+                    onClick={() => store().deleteVisualGraph(graph.id)}
+                  >
+                    <TrashIcon width={13} height={13} />
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       {/* ----------------------------------------------------------- walkable areas */}
       <div className="explorer__section">
         <div className="explorer__section-row">

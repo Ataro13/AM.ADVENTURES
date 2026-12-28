@@ -55,6 +55,8 @@ import type {
 } from '@am-adventure/interaction-system';
 import { AudioEngine } from '@am-adventure/audio-system';
 import type { AudioSettings } from '@am-adventure/audio-system';
+import { initialVariableState, runVisualGraph } from '@am-adventure/event-system';
+import type { VisualGraph, VlEffect, VlVariableState } from '@am-adventure/event-system';
 import { polygonCentroid } from '@am-adventure/scene-system';
 import type { PlacedCharacter, Scene, Vec2 } from '@am-adventure/scene-system';
 import type Phaser from 'phaser';
@@ -71,6 +73,7 @@ import { PARALLAX_SMOOTHING } from './types.js';
 import type {
   AudioRuntimeData,
   HoverInteractionInfo,
+  VisualRuntimeData,
   DialogueRuntimeData,
   InventoryRuntimeData,
   RenderCharacterModel,
@@ -177,6 +180,10 @@ export class PhaserRuntime {
   /** Phase 06: dialogue graphs + locale (seeded at mount). */
   private dialogues: readonly Dialogue[] = [];
   private audioEngine = new AudioEngine();
+  private visualGraphs: readonly VisualGraph[] = [];
+  private visualState: VlVariableState = {};
+  private visualRunner: ((eventName: string, payload: string) => Promise<void>) | null = null;
+  private vlEventDepth = 0;
   private dialogueLocale = 'en';
   private dialogueActiveFlag = false;
   private dialogueApiRef: {
@@ -303,6 +310,35 @@ export class PhaserRuntime {
     this.playSound(name);
   }
 
+  /**
+   * Fires a game event: legacy host callback first, then Visual Logic
+   * graphs listening for the event (Block 4). Chain depth is capped so
+   * event -> goto-scene -> scene-entered loops terminate.
+   */
+  emitGameEvent(eventName: string, payload = ''): void {
+    this.callbacks.onGameEvent?.(eventName, payload);
+    const runner = this.visualRunner;
+    if (!runner || this.vlEventDepth >= 8) {
+      return;
+    }
+    this.vlEventDepth += 1;
+    runner(eventName, payload)
+      .catch(() => undefined)
+      .finally(() => {
+        this.vlEventDepth -= 1;
+      });
+  }
+
+  /** Current Visual Logic variables (read-only snapshot for hosts/tests). */
+  visualVariables(): Readonly<VlVariableState> {
+    return { ...this.visualState };
+  }
+
+  private seedVisual(data: VisualRuntimeData): void {
+    this.visualGraphs = data.graphs;
+    this.visualState = initialVariableState(data.graphs);
+  }
+
   private seedAudio(data: AudioRuntimeData): void {
     this.audioEngine.seed(data.cues, data.settings);
   }
@@ -334,6 +370,7 @@ export class PhaserRuntime {
     inventoryData?: InventoryRuntimeData,
     dialoguesData?: DialogueRuntimeData,
     audioData?: AudioRuntimeData,
+    visualData?: VisualRuntimeData,
   ): Promise<void> {
     this.charactersRef.current = characters;
     this.scenesRegistry = allScenes ? [...allScenes] : [scene];
@@ -345,6 +382,9 @@ export class PhaserRuntime {
     }
     if (audioData) {
       this.seedAudio(audioData);
+    }
+    if (visualData) {
+      this.seedVisual(visualData);
     }
     if (this.game) {
       this.setScene(scene, characters);
@@ -695,6 +735,7 @@ export class PhaserRuntime {
         }
       }
       emitInventoryChange(itemId);
+      this.emitGameEvent('item-picked-up', itemId);
       return true;
     };
 
@@ -858,7 +899,7 @@ export class PhaserRuntime {
               'info',
               `Event "${resp.name}"${resp.payload ? ` (${resp.payload})` : ''} fired`,
             );
-            this.callbacks.onGameEvent?.(resp.name, resp.payload);
+            this.emitGameEvent(resp.name, resp.payload);
             break;
           }
           case 'goto-scene': {
@@ -1123,7 +1164,7 @@ export class PhaserRuntime {
           }
           case 'event': {
             this.log('info', `Event "${effect.name}" fired`);
-            this.callbacks.onGameEvent?.(effect.name, '');
+            this.emitGameEvent(effect.name, '');
             break;
           }
           case 'change-scene': {
@@ -2001,8 +2042,88 @@ export class PhaserRuntime {
         animationId: rt.currentAnimId,
       };
     };
+    /* ---------------------------------------------- Block 4: Visual Logic runner */
+    const applyVisualEffect = async (effect: VlEffect): Promise<boolean> => {
+      switch (effect.type) {
+        case 'delay':
+          await new Promise((resolve) => setTimeout(resolve, effect.durationMs));
+          return true;
+        case 'set-variable':
+          this.visualState[effect.variableId] = effect.value;
+          return true;
+        case 'say':
+          this.log('info', `VL say: "${effect.text}"`);
+          sayAsPlayer(effect.text);
+          return true;
+        case 'play-sound':
+          this.emitSound(effect.sound);
+          return true;
+        case 'log':
+          this.log('info', `VL: ${effect.text}`);
+          return true;
+        case 'emit-event':
+          this.emitGameEvent(effect.eventName, '');
+          return true;
+        case 'start-dialogue':
+          this.dialogueApiRef.current?.start(effect.dialogId);
+          return true;
+        case 'give-item':
+          addItemToInventory(effect.itemId, effect.quantity, false);
+          return true;
+        case 'remove-item':
+          removeItemFromInventory(effect.itemId, effect.quantity);
+          return true;
+        case 'set-state':
+          interactionStates.set(effect.targetId, effect.state);
+          applyStateToEntity(effect.targetId);
+          this.log('info', `VL set-state "${effect.targetId}" = "${effect.state}"`);
+          return true;
+        case 'goto-scene': {
+          const targetScene = this.scenesRegistry.find((sc) => sc.id === effect.sceneId);
+          this.log('info', `VL goto scene "${targetScene?.name ?? effect.sceneId}"`);
+          this.pendingEntryPoint = effect.entryPoint;
+          activeRun = null;
+          if (targetScene) {
+            this.setScene(targetScene, this.charactersRef.current);
+          }
+          this.callbacks.onSceneTransition?.(effect.sceneId);
+          return false; // scene changed: stop applying further effects
+        }
+        case 'subgraph-error':
+          this.log('warn', `VL subgraph ${effect.graphId}: ${effect.reason}`);
+          return true;
+      }
+    };
+
+    this.visualRunner = async (eventName: string, payload: string): Promise<void> => {
+      void payload;
+      if (this.visualGraphs.length === 0) {
+        return;
+      }
+      const ctx = interactionContext();
+      const host = { flags: { ...ctx.flags }, itemCounts: ctx.itemCounts ?? {} };
+      for (const graph of this.visualGraphs) {
+        if (!graph.enabled) continue;
+        const result = runVisualGraph(graph, this.visualState, host, {
+          eventName,
+          graphs: this.visualGraphs,
+        });
+        for (const entry of result.trace) {
+          this.log('info', `VL [${graph.name}] ${entry.kind}: ${entry.detail}`);
+        }
+        if (result.exceededStepLimit) {
+          this.log('warn', `VL graph "${graph.name}" exceeded its step limit`);
+        }
+        for (const effect of result.effects) {
+          const cont = await applyVisualEffect(effect);
+          if (!cont) return;
+        }
+      }
+    };
+
     this.setState('playing');
     this.log('info', `Runtime started: "${scene.name}" (${scene.width}x${scene.height})`);
+    this.emitGameEvent('scene-entered', scene.id);
   }
 
   /** Resumes a paused runtime. No-op when not mounted. */
@@ -2115,6 +2236,9 @@ export class PhaserRuntime {
       this.game.scale.setGameSize(scene.width, scene.height);
     }
     this.redrawFn?.();
+    if (this.game) {
+      this.emitGameEvent('scene-entered', scene.id);
+    }
   }
 
   /** Fully tears down the runtime back to idle. */

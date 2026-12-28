@@ -1,0 +1,27 @@
+{
+  "name": "@am-adventure/event-system",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Visual Logic graphs for AM.ADVENTURE: typed event graphs, variables, conditions, pure interpreter with trace (Block 4).",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@am-adventure/core": "workspace:*",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  }
+}

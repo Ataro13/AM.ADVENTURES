@@ -21,6 +21,7 @@ import { CharacterEditor } from './components/CharacterEditor.js';
 import { ItemEditor } from './components/ItemEditor.js';
 import { CombinationEditor } from './components/CombinationEditor.js';
 import { DialogueEditor } from './components/DialogueEditor.js';
+import { VisualLogicEditor } from './components/VisualLogicEditor.js';
 import { Dialog } from './components/Dialog.js';
 import type { RecentProject } from '@am-adventure/project-system';
 
@@ -56,6 +57,7 @@ export default function App() {
   const characterEditorId = useEditorStore((s) => s.characterEditorId);
   const itemEditorId = useEditorStore((s) => s.itemEditorId);
   const dialogueEditorId = useEditorStore((s) => s.dialogueEditorId);
+  const visualEditorId = useEditorStore((s) => s.visualEditorId);
   const combinationEditorId = useEditorStore((s) => s.combinationEditorId);
 
   const [dialog, setDialog] = useState<DialogKind>(null);
@@ -563,6 +565,13 @@ export default function App() {
         <DialogueEditor
           dialogueId={dialogueEditorId}
           onClose={() => useEditorStore.getState().openDialogueEditor(null)}
+        />
+      )}
+      {visualEditorId && project.visualGraphs.some((g) => g.id === visualEditorId) && (
+        <VisualLogicEditor
+          project={project}
+          graphId={visualEditorId}
+          onClose={() => useEditorStore.getState().openVisualGraphEditor(null)}
         />
       )}
       {dialog === 'about' && (

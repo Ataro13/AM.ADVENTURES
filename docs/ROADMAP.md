@@ -31,11 +31,13 @@
       рантайм играет по именам из звуковых ответов/диалогов/предметов с
       сохранением legacy `onSound`; редакторская секция Audio (CRUD +
       импорт файлов). Демо-кью `creak`/`thud` с реальными WAV-пейлоадами.
-- [ ] **Block 4 — Visual Logic Engine (ядро).** Пакет `event-system`:
-      типизированные узлы (Events/Conditions/Actions/Flow/Data),
-      переменные, подграфы, валидация графа, интерпретатор с trace.
-      Критерий: пазл целиком в Visual Logic в standalone runtime
-      (графический редактор графов — следующий шаг внутри блока).
+- [x] **Block 4 — Visual Logic Engine (ядро).** Пакет `event-system`:
+      event/branch/action/delay/subgraph, условия and/or, 10 действий,
+      переменные, интерпретатор с trace + maxSteps, валидатор графов.
+      Рантайм исполняет эффекты (say/sound/dialogue/items/goto), события
+      item-picked-up/scene-entered. Редактор: структурированный список
+      узлов/рёбер + preview-run (канвас-граф — развитие). Демо-цепочка
+      двери работает в Play и standalone runtime.
 - [ ] **Block 5 — TypeScript Scripting.** Сначала контракт
       `scripting-api` (домены, lifecycle, interop с VL), затем Monaco +
       Script Browser, компилятор без eval, module registry, source maps,

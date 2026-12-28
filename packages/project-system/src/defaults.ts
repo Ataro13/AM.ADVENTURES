@@ -39,6 +39,12 @@ import {
 } from '@am-adventure/scene-system';
 import type { Project, ProjectSettings } from './schema.js';
 import { createAudioCue, createAudioSettings } from '@am-adventure/audio-system';
+import {
+  createVisualGraph,
+  createVlEdge,
+  createVlNode,
+  createVlVariable,
+} from '@am-adventure/event-system';
 import { MIN_RUNTIME_VERSION, PROJECT_FORMAT_VERSION } from './schema.js';
 import { backfillAssets } from './assets.js';
 import {
@@ -705,6 +711,36 @@ export function createProject(
     isPlayer: true,
   });
 
+  // Visual Logic demo (Block 4): the door-opened event (fired by the demo
+  // door's Open action) flips a variable and says a line — the whole chain
+  // runs in the standalone runtime with no editor involved.
+  const doorOpenedVar = createVlVariable('door_opened', 'boolean', false);
+  const doorEventNode = createVlNode({ kind: 'event', eventName: 'door-opened' });
+  const doorSetNodeId = 'node_vl_door_set';
+  const doorSayNodeId = 'node_vl_door_say';
+  const doorGraph = createVisualGraph('Door latch (Visual Logic)');
+  doorGraph.description = 'On door-opened: set door_opened, then say a line.';
+  doorGraph.variables.push(doorOpenedVar);
+  doorGraph.nodes.push(
+    doorEventNode,
+    {
+      id: doorSetNodeId,
+      name: '',
+      kind: 'action',
+      action: { type: 'set-variable', variableId: doorOpenedVar.id, value: true },
+    },
+    {
+      id: doorSayNodeId,
+      name: '',
+      kind: 'action',
+      action: { type: 'say', text: 'A latch clicks in the door frame.' },
+    },
+  );
+  doorGraph.edges.push(
+    createVlEdge(doorEventNode.id, doorSetNodeId),
+    createVlEdge(doorSetNodeId, doorSayNodeId),
+  );
+
   const timestamp = nowIso();
   const base = {
     id: createId('project'),
@@ -735,6 +771,7 @@ export function createProject(
     ],
     characters: [mira, bram],
     dialogues: [bramDialogue],
+    visualGraphs: [doorGraph],
     locale: 'en',
     items: [ropeItem, hookItem, grapplingItem],
     combinations: [grapplingRecipe],

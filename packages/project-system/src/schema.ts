@@ -10,6 +10,7 @@ import {
 import { HexColorSchema, IdSchema, SceneSchema } from '@am-adventure/scene-system';
 import { AssetDefinitionSchema } from '@am-adventure/asset-system';
 import { AudioCueSchema, AudioSettingsSchema } from '@am-adventure/audio-system';
+import { VisualGraphSchema } from '@am-adventure/event-system';
 
 /**
  * `project.json` document schema.
@@ -86,6 +87,8 @@ export const ProjectSchema = z
       muted: false,
       busVolumes: { music: 1, sfx: 1, voice: 1, ambience: 1 },
     })),
+    /** Visual Logic graphs (Block 4). Additive + zod-defaulted; v4 unchanged. */
+    visualGraphs: z.array(VisualGraphSchema).max(256).default([]),
   })
   .superRefine((project, ctx) => {
     if (!project.scenes.some((scene) => scene.id === project.activeSceneId)) {
@@ -212,6 +215,39 @@ export const ProjectSchema = z
             code: z.ZodIssueCode.custom,
             message: `dialogue "${dialogue.name}" changes to missing scene "${node.sceneId}"`,
             path: ['dialogues'],
+          });
+        }
+      }
+    }
+    const graphIds = new Set<string>();
+    const variableIds = new Set<string>();
+    for (const graph of project.visualGraphs) {
+      if (graphIds.has(graph.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `duplicate visual graph id "${graph.id}"`,
+          path: ['visualGraphs'],
+        });
+      }
+      graphIds.add(graph.id);
+      for (const variable of graph.variables) {
+        if (variableIds.has(variable.id)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `duplicate visual variable id "${variable.id}" (variables are project-global)`,
+            path: ['visualGraphs'],
+          });
+        }
+        variableIds.add(variable.id);
+      }
+    }
+    for (const graph of project.visualGraphs) {
+      for (const node of graph.nodes) {
+        if (node.kind === 'subgraph' && !graphIds.has(node.graphId)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `visual graph "${graph.name}" references missing subgraph "${node.graphId}"`,
+            path: ['visualGraphs'],
           });
         }
       }

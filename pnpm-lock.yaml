@@ -56,6 +56,9 @@ importers:
       '@am-adventure/dialogue-system':
         specifier: workspace:*
         version: link:../../packages/dialogue-system
+      '@am-adventure/event-system':
+        specifier: workspace:*
+        version: link:../../packages/event-system
       '@am-adventure/interaction-system':
         specifier: workspace:*
         version: link:../../packages/interaction-system
@@ -255,6 +258,22 @@ importers:
         specifier: ^3.0.5
         version: 3.2.7
 
+  packages/event-system:
+    dependencies:
+      '@am-adventure/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.5
+        version: 3.2.7
+
   packages/interaction-system:
     dependencies:
       '@am-adventure/core':
@@ -307,6 +326,9 @@ importers:
       '@am-adventure/dialogue-system':
         specifier: workspace:*
         version: link:../dialogue-system
+      '@am-adventure/event-system':
+        specifier: workspace:*
+        version: link:../event-system
       '@am-adventure/interaction-system':
         specifier: workspace:*
         version: link:../interaction-system
@@ -341,6 +363,9 @@ importers:
       '@am-adventure/dialogue-system':
         specifier: workspace:*
         version: link:../dialogue-system
+      '@am-adventure/event-system':
+        specifier: workspace:*
+        version: link:../event-system
       '@am-adventure/interaction-system':
         specifier: workspace:*
         version: link:../interaction-system

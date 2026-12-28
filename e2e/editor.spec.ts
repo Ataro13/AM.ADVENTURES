@@ -742,3 +742,51 @@ test('block 03: audio cues — demo cues, import, runtime door creak plays', asy
 
   expect(errors).toEqual([]);
 });
+
+test('block 04: visual logic — demo graph editor preview + runtime door event', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await createProject(page, 'Visual Logic E2E');
+
+  const explorer = page.getByLabel('Project explorer');
+  await expect(explorer.getByText('Visual Logic — 1')).toBeVisible();
+  await explorer.getByRole('button', { name: /Door latch \(Visual Logic\)/ }).click();
+
+  const editor = page.getByRole('dialog', { name: 'Visual Logic editor' });
+  await expect(editor).toBeVisible();
+  await expect(editor.getByLabel('Say text')).toHaveValue('A latch clicks in the door frame.');
+  await expect(editor.getByText('No issues.')).toBeVisible();
+
+  // Pure preview run on the door-opened event.
+  await editor.getByLabel('Run preview').click();
+  await expect(editor.locator('.vl-editor__preview-output')).toContainText('set-variable', {
+    timeout: 10000,
+  });
+  await expect(editor.locator('.vl-editor__preview-output')).toContainText('"value":true', {
+    timeout: 10000,
+  });
+  await page.screenshot({ path: 'docs/screenshots/block04-vl-editor.png' });
+  await editor.getByRole('button', { name: 'Close visual logic editor' }).click();
+
+  // Runtime: opening the demo door fires door-opened; the graph runs in
+  // the standalone Phaser runtime (editor Play) and says its line.
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const canvas = page.locator('.viewport__phaser-host canvas');
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(box!.x + box!.width * 0.875, box!.y + box!.height * 0.55);
+  const consolePanel = page.getByLabel('Console');
+  await expect(consolePanel.getByText(/creaks open/)).toBeVisible({ timeout: 20000 });
+  await expect(consolePanel.getByText(/VL say: "A latch clicks/)).toBeVisible({
+    timeout: 20000,
+  });
+  await page.screenshot({ path: 'docs/screenshots/block04-vl-runtime.png' });
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+
+  expect(errors).toEqual([]);
+});

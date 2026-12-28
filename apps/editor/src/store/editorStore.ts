@@ -15,6 +15,8 @@ import { registerAsset, registerAssets } from '@am-adventure/asset-system';
 import type { EmbeddedAssetCandidate } from '@am-adventure/asset-system';
 import { createAudioCue } from '@am-adventure/audio-system';
 import type { AudioCue, AudioSettings } from '@am-adventure/audio-system';
+import { createVisualGraph, createVlVariable } from '@am-adventure/event-system';
+import type { VisualGraph, VlVariableType } from '@am-adventure/event-system';
 import type {
   Project,
   ProjectSettings,
@@ -99,6 +101,8 @@ export interface EditorState {
   combinationEditorId: string | null;
   /** Dialogue open in the Dialogue Editor dialog, if any (Phase 06). */
   dialogueEditorId: string | null;
+  /** Visual Logic graph open in the VL editor dialog, if any (Block 4). */
+  visualEditorId: string | null;
   /** Editor preference (not persisted in the project): snap edits to grid. */
   snapToGrid: boolean;
   runtimeState: RuntimeState;
@@ -213,6 +217,15 @@ export interface EditorState {
   importAudioCue(name: string, dataUrl: string): void;
   updateAudioCue(cueId: string, patch: Partial<AudioCue>): void;
   deleteAudioCue(cueId: string): void;
+  /* visual logic graphs (Block 4) */
+  addVisualGraph(): void;
+  duplicateVisualGraph(graphId: string): void;
+  deleteVisualGraph(graphId: string): void;
+  updateVisualGraph(graph: VisualGraph): void;
+  openVisualGraphEditor(graphId: string | null): void;
+  addVisualVariable(graphId: string, name: string, type: VlVariableType): void;
+  deleteVisualVariable(graphId: string, variableId: string): void;
+
   setAudioSettings(patch: {
     masterVolume?: number;
     muted?: boolean;
@@ -462,6 +475,11 @@ export function createEditorStore(deps: EditorDeps) {
         next.dialogues.some((d) => d.id === current.dialogueEditorId)
           ? current.dialogueEditorId
           : null,
+      visualEditorId:
+        current.visualEditorId !== null &&
+        next.visualGraphs.some((g) => g.id === current.visualEditorId)
+          ? current.visualEditorId
+          : null,
       past: options.resetHistory
         ? []
         : options.history && previous
@@ -512,6 +530,7 @@ export function createEditorStore(deps: EditorDeps) {
       itemEditorId: null,
       combinationEditorId: null,
       dialogueEditorId: null,
+      visualEditorId: null,
       runtimeState: 'idle',
       consoleEntries: [],
       past: [],
@@ -1794,6 +1813,107 @@ export function createEditorStore(deps: EditorDeps) {
 
       openDialogueEditor(dialogueId) {
         set({ dialogueEditorId: dialogueId });
+      },
+
+      addVisualGraph() {
+        const project = get().project;
+        if (!project) return;
+        const graph = createVisualGraph(`Visual Logic ${project.visualGraphs.length + 1}`);
+        const next = touchProject({ ...project, visualGraphs: [...project.visualGraphs, graph] });
+        applyProject(set, get, next, { history: true });
+        set({ visualEditorId: graph.id });
+        logger.info(`Created visual graph "${graph.name}"`, 'editor');
+      },
+
+      duplicateVisualGraph(graphId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.visualGraphs.find((g) => g.id === graphId);
+        if (!source) return;
+        const copy: VisualGraph = {
+          ...structuredClone(source),
+          id: createId('graph'),
+          name: `${source.name} copy`.slice(0, 120),
+        };
+        const next = touchProject({ ...project, visualGraphs: [...project.visualGraphs, copy] });
+        applyProject(set, get, next, { history: true });
+        set({ visualEditorId: copy.id });
+        logger.info(`Duplicated visual graph "${source.name}"`, 'editor');
+      },
+
+      deleteVisualGraph(graphId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.visualGraphs.find((g) => g.id === graphId);
+        if (!source) return;
+        const next = touchProject({
+          ...project,
+          visualGraphs: project.visualGraphs
+            .filter((g) => g.id !== graphId)
+            .map((g) => ({
+              ...g,
+              nodes: g.nodes.filter((n) => !(n.kind === 'subgraph' && n.graphId === graphId)),
+              edges: g.edges.filter((e) =>
+                g.nodes.some(
+                  (n) =>
+                    n.id === e.sourceNodeId && !(n.kind === 'subgraph' && n.graphId === graphId),
+                ),
+              ),
+            })),
+        });
+        applyProject(set, get, next, { history: true });
+        if (get().visualEditorId === graphId) {
+          set({ visualEditorId: null });
+        }
+        logger.info(
+          `Deleted visual graph "${source.name}" (subgraph references cleaned up)`,
+          'editor',
+        );
+      },
+
+      updateVisualGraph(graph) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          visualGraphs: project.visualGraphs.map((g) => (g.id === graph.id ? graph : g)),
+        });
+        applyProject(set, get, next, { history: true });
+      },
+
+      openVisualGraphEditor(graphId) {
+        set({ visualEditorId: graphId });
+      },
+
+      addVisualVariable(graphId, name, type) {
+        const project = get().project;
+        if (!project) return;
+        const variable = createVlVariable(
+          name,
+          type,
+          type === 'boolean' ? false : type === 'number' ? 0 : '',
+        );
+        const next = touchProject({
+          ...project,
+          visualGraphs: project.visualGraphs.map((g) =>
+            g.id === graphId ? { ...g, variables: [...g.variables, variable] } : g,
+          ),
+        });
+        applyProject(set, get, next, { history: true });
+      },
+
+      deleteVisualVariable(graphId, variableId) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          visualGraphs: project.visualGraphs.map((g) =>
+            g.id === graphId
+              ? { ...g, variables: g.variables.filter((v) => v.id !== variableId) }
+              : g,
+          ),
+        });
+        applyProject(set, get, next, { history: true });
       },
 
       setProjectLocale(locale) {

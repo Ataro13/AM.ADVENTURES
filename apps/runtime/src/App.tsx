@@ -142,6 +142,9 @@ export default function App() {
           cues: projectRef.current.audioCues,
           settings: projectRef.current.audioSettings,
         },
+        {
+          graphs: projectRef.current.visualGraphs,
+        },
       )
       .then(
         () => undefined,
