@@ -180,11 +180,23 @@ export const InteractionResponseSchema = z.discriminatedUnion('kind', [
     sceneId: IdSchema,
     entryPoint: Vec2LikeSchema.nullable().default(null),
   }),
+  z.object({
+    kind: z.literal('add-item'),
+    /** Item definition id added to the player's inventory (Phase 05). */
+    itemId: IdSchema,
+  }),
+  z.object({
+    kind: z.literal('remove-item'),
+    /** Item definition id removed (one unit) from the inventory. */
+    itemId: IdSchema,
+  }),
 ]);
 export type InteractionResponse = z.infer<typeof InteractionResponseSchema>;
 export type SayResponse = Extract<InteractionResponse, { kind: 'say' }>;
 export type SetStateResponse = Extract<InteractionResponse, { kind: 'set-state' }>;
 export type GotoSceneResponse = Extract<InteractionResponse, { kind: 'goto-scene' }>;
+export type AddItemResponse = Extract<InteractionResponse, { kind: 'add-item' }>;
+export type RemoveItemResponse = Extract<InteractionResponse, { kind: 'remove-item' }>;
 
 /* -------------------------------------------------------------------- action */
 
@@ -200,6 +212,12 @@ export const InteractionActionSchema = z.object({
   conditions: z.array(InteractionConditionSchema).max(32).default([]),
   /** Executed in order after the character walks to the target. */
   responses: z.array(InteractionResponseSchema).max(64).default([]),
+  /**
+   * Required carried item (Phase 05): the action only runs when this item
+   * is *selected* in the inventory and applied to the hotspot. Item actions
+   * are invisible to plain clicks / verb cycling. Null = no item needed.
+   */
+  itemId: IdSchema.nullable().default(null),
   /**
    * Line spoken when the action exists but its conditions fail
    * (e.g. opening an already open door).

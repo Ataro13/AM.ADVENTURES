@@ -10,8 +10,11 @@ import {
   SquareIcon,
   TypeIcon,
   XIcon,
+  InventoryBar,
 } from '@am-adventure/ui-components';
+import type { InventoryBarItem } from '@am-adventure/ui-components';
 import { PhaserRuntime } from '@am-adventure/renderer';
+import type { InventoryState } from '@am-adventure/inventory-system';
 import type { HoverInteractionInfo, RuntimeState } from '@am-adventure/renderer';
 import {
   createCircleHotspot,
@@ -154,11 +157,37 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
 
   const [hoverInfo, setHoverInfo] = useState<HoverInteractionInfo | null>(null);
 
+  // Phase 05: mirror of the runtime inventory (entries + transient UI flags).
+  const [invView, setInvView] = useState<{
+    entries: InventoryState['entries'];
+    selectedItemId: string | null;
+    addedItemId: string | null;
+  }>({ entries: [], selectedItemId: null, addedItemId: null });
+  const invAddedTimerRef = useRef<number | null>(null);
+  const projectItems = useEditorStore((s) => s.project?.items);
+  const inventoryUi = useEditorStore((s) => s.project?.inventoryUi);
+
   if (runtimeRef.current === null) {
     runtimeRef.current = new PhaserRuntime({
       onLog: (level, message) => logRef.current(level, message),
       onError: (error) => errorRef.current(error.message),
       onHoverInteraction: (info) => setHoverInfo(info),
+      onInventoryChange: (state, change) => {
+        setInvView({
+          entries: state.entries,
+          selectedItemId: change.selectedItemId,
+          addedItemId: change.addedItemId,
+        });
+        useEditorStore.getState().setInventory(state);
+        if (invAddedTimerRef.current !== null) {
+          window.clearTimeout(invAddedTimerRef.current);
+        }
+        if (change.addedItemId) {
+          invAddedTimerRef.current = window.setTimeout(() => {
+            setInvView((view) => ({ ...view, addedItemId: null }));
+          }, 1000);
+        }
+      },
       // Scene transitions are applied inside the runtime via its scene
       // registry; the editor document's active scene does not change while
       // playing (it would remount this viewport and lose the session).
@@ -183,12 +212,25 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
       return;
     }
     setMountError(null);
+    const projectNow = store().project;
+    setInvView({
+      entries: projectNow?.inventory.entries ?? [],
+      selectedItemId: null,
+      addedItemId: null,
+    });
     void runtime
       .mount(
         host,
         sceneRef.current,
-        store().project?.characters ?? [],
-        store().project?.scenes ?? [],
+        projectNow?.characters ?? [],
+        projectNow?.scenes ?? [],
+        projectNow
+          ? {
+              items: projectNow.items,
+              combinations: projectNow.combinations,
+              initialState: projectNow.inventory,
+            }
+          : undefined,
       )
       .then(
         () => undefined,
@@ -924,6 +966,36 @@ export function Viewport({ scene, runtimeState, onRuntimeLog, onRuntimeError }: 
         {isRuntimeVisible ? (
           <div className="viewport__runtime-frame">
             <div ref={hostRef} className="viewport__phaser-host" />
+            {inventoryUi?.visible !== false && (
+              <div className="viewport__inventory">
+                <InventoryBar
+                  items={invView.entries.flatMap((entry) => {
+                    const def = projectItems?.find((i) => i.id === entry.itemId);
+                    if (!def) return [] as InventoryBarItem[];
+                    return [
+                      {
+                        itemId: def.id,
+                        name: def.name,
+                        description: def.description,
+                        category: def.category,
+                        icon: def.icon,
+                        quantity: entry.quantity,
+                        usable: def.usable,
+                        combinable: def.combinable,
+                      },
+                    ];
+                  })}
+                  selectedItemId={invView.selectedItemId}
+                  addedItemId={invView.addedItemId}
+                  columns={inventoryUi?.columns ?? 6}
+                  slotSize={inventoryUi?.slotSize ?? 46}
+                  onSelect={(id) => runtimeRef.current?.selectInventoryItem(id)}
+                  onMove={(from, to) => runtimeRef.current?.moveInventoryItem(from, to)}
+                  onCombine={(a, b) => runtimeRef.current?.combineInventoryItems(a, b)}
+                  onSort={() => runtimeRef.current?.sortInventory()}
+                />
+              </div>
+            )}
             {mountError && (
               <div className="viewport__error" role="alert">
                 <AlertTriangleIcon width={15} height={15} />

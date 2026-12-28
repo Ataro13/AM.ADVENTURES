@@ -41,7 +41,8 @@ export function createResponse(
     Partial<Extract<InteractionResponse, { kind: 'sound' }>> &
     Partial<Extract<InteractionResponse, { kind: 'dialog' }>> &
     Partial<Extract<InteractionResponse, { kind: 'event' }>> &
-    Partial<Extract<InteractionResponse, { kind: 'goto-scene' }>> = {},
+    Partial<Extract<InteractionResponse, { kind: 'goto-scene' }>> &
+    Partial<Extract<InteractionResponse, { kind: 'add-item' }>> = {},
 ): InteractionResponse {
   switch (kind) {
     case 'say':
@@ -69,6 +70,10 @@ export function createResponse(
         sceneId: rest.sceneId ?? '',
         entryPoint: rest.entryPoint ?? null,
       };
+    case 'add-item':
+      return { kind, itemId: rest.itemId ?? '' };
+    case 'remove-item':
+      return { kind, itemId: rest.itemId ?? '' };
   }
 }
 
@@ -86,6 +91,8 @@ export interface CreateActionOptions {
   conditions?: InteractionCondition[];
   responses?: InteractionResponse[];
   unavailableLine?: string;
+  /** Required selected inventory item (Phase 05); null = none. */
+  itemId?: string | null;
 }
 
 export function createInteractionAction(
@@ -101,5 +108,6 @@ export function createInteractionAction(
     conditions: options.conditions ?? [],
     responses: options.responses ?? [],
     unavailableLine: options.unavailableLine ?? '',
+    itemId: options.itemId ?? null,
   };
 }

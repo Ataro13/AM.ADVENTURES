@@ -34,8 +34,10 @@ export function availableActions(
   actions: readonly InteractionAction[],
   context: InteractionContext,
 ): InteractionAction[] {
+  // Item actions (Phase 05) only run when their item is selected and applied
+  // to the hotspot; they never surface as plain-click/hover options.
   return actions
-    .filter((a) => a.enabled && areConditionsMet(a, context))
+    .filter((a) => a.enabled && a.itemId == null && areConditionsMet(a, context))
     .sort((a, b) => b.priority - a.priority);
 }
 
@@ -73,7 +75,9 @@ export function resolveAction(
   context: InteractionContext,
   options: ResolveOptions = {},
 ): ActionResolution {
-  const enabled = actions.filter((a) => a.enabled);
+  // Item actions are resolved by the runtime's selected-item path, never
+  // by plain clicks or verb cycling (Phase 05).
+  const enabled = actions.filter((a) => a.enabled && a.itemId == null);
   if (enabled.length === 0) {
     return { status: 'none' };
   }

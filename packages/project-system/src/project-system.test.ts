@@ -15,7 +15,7 @@ describe('createProject (Phase 02 demo room)', () => {
     expect(project.activeSceneId).toBe(project.scenes[0]?.id);
   });
 
-  it('demo room has a background image, layers in use, 6 objects, 5 hotspots, 1 walkable area', () => {
+  it('demo room has a background image, layers in use, 8 objects, 7 hotspots, 1 walkable area', () => {
     const project = createProject('Demo');
     const scene = project.scenes[0]!;
 
@@ -27,11 +27,13 @@ describe('createProject (Phase 02 demo room)', () => {
 
     const usedLayerIds = new Set(scene.entities.map((e) => e.layerId));
     expect(usedLayerIds.size).toBeGreaterThanOrEqual(3);
-    expect(scene.entities).toHaveLength(6); // + Window (Phase 04)
+    expect(scene.entities).toHaveLength(8); // + Rope + Hook pickups (Phase 05)
 
     expect(scene.hotspots.map((h) => h.shape).sort()).toEqual([
       'circle',
       'polygon',
+      'rectangle',
+      'rectangle',
       'rectangle',
       'rectangle',
       'rectangle',
@@ -302,5 +304,49 @@ describe('recent projects', () => {
     }
     expect(list).toHaveLength(10);
     expect(list[0]?.id).toBe('p14');
+  });
+});
+
+describe('phase 05: demo inventory puzzle', () => {
+  it('ships Rope + Iron Hook -> Grappling Hook with pickups and item actions', () => {
+    const project = createProject('Demo');
+    const scene = project.scenes[0]!;
+    expect(project.items.map((i) => i.name)).toEqual(['Rope', 'Iron Hook', 'Grappling Hook']);
+    expect(project.inventory.entries).toEqual([]);
+    expect(project.inventoryUi.visible).toBe(true);
+
+    const [rope, hook, grappling] = project.items;
+    expect(rope!.icon).toMatch(/^data:image\/png;base64,/);
+    expect(project.combinations).toHaveLength(1);
+    expect(project.combinations[0]!.inputs).toEqual([rope!.id, hook!.id]);
+    expect(project.combinations[0]!.resultItemId).toBe(grappling!.id);
+    expect(project.combinations[0]!.consumeInputs).toBe(true);
+
+    const ropeHotspot = scene.hotspots.find((h) => h.name === 'Rope')!;
+    const take = ropeHotspot.interactions.find((a) => a.verb === 'pick-up')!;
+    expect(take.responses.some((r) => r.kind === 'add-item')).toBe(true);
+
+    const windowHotspot = scene.hotspots.find((h) => h.name === 'Window')!;
+    const hookAction = windowHotspot.interactions.find((a) => a.itemId === grappling!.id)!;
+    expect(hookAction.label).toBe('Hook the window');
+
+    const bramHotspot = scene.hotspots.find((h) => h.name === 'Bram')!;
+    expect(bramHotspot.interactions.some((a) => a.itemId === rope!.id)).toBe(true);
+  });
+
+  it('round-trips a carried grappling hook through serialize/parse', () => {
+    const project = createProject('Demo');
+    const grappling = project.items.find((i) => i.name === 'Grappling Hook')!;
+    const carried = {
+      ...project,
+      inventory: { entries: [{ itemId: grappling.id, quantity: 2 }] },
+    };
+    const serialized = serializeProject(carried);
+    expect(serialized.ok).toBe(true);
+    if (!serialized.ok) throw new Error('serialize failed');
+    const parsed = parseProjectJson(serialized.value);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) throw new Error('parse failed');
+    expect(parsed.value.inventory.entries).toEqual([{ itemId: grappling.id, quantity: 2 }]);
   });
 });

@@ -10,6 +10,8 @@ export {
 } from './types.js';
 export type {
   HoverInteractionInfo,
+  InventoryChangeInfo,
+  InventoryRuntimeData,
   RenderBackgroundModel,
   RenderCharacterAnimationModel,
   RenderCharacterModel,

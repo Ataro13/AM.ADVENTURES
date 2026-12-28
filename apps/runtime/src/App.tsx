@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MemoryLogger } from '@am-adventure/core';
-import { Button, FolderOpenIcon, PauseIcon, PlayIcon, StopIcon } from '@am-adventure/ui-components';
+import {
+  Button,
+  FolderOpenIcon,
+  InventoryBar,
+  PauseIcon,
+  PlayIcon,
+  StopIcon,
+} from '@am-adventure/ui-components';
+import type { InventoryBarItem } from '@am-adventure/ui-components';
+import type { InventoryState } from '@am-adventure/inventory-system';
 import { createProject, getActiveSceneHelper, parseProjectJson } from './projectLoad.js';
 import type { Project } from '@am-adventure/project-system';
 import { PhaserRuntime } from '@am-adventure/renderer';
@@ -24,6 +33,19 @@ export default function App() {
   ]);
   const [error, setError] = useState<string | null>(null);
   const [hoverInfo, setHoverInfo] = useState<HoverInteractionInfo | null>(null);
+  // Phase 05: local mirror of the runtime inventory (the loaded document's
+  // inventory seeds it; every runtime change flows back through this state).
+  const [invView, setInvView] = useState<{
+    entries: InventoryState['entries'];
+    selectedItemId: string | null;
+    addedItemId: string | null;
+  }>(() => ({
+    entries: createProject('seed').inventory.entries,
+    selectedItemId: null,
+    addedItemId: null,
+  }));
+  const invEntriesRef = useRef<InventoryState['entries']>(invView.entries);
+  const invAddedTimerRef = useRef<number | null>(null);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -45,6 +67,22 @@ export default function App() {
         setLogs((prev) => [...prev.slice(-49), `Error: ${err.message}`]);
       },
       onHoverInteraction: (info) => setHoverInfo(info),
+      onInventoryChange: (state, change) => {
+        invEntriesRef.current = state.entries;
+        setInvView({
+          entries: state.entries,
+          selectedItemId: change.selectedItemId,
+          addedItemId: change.addedItemId,
+        });
+        if (invAddedTimerRef.current !== null) {
+          window.clearTimeout(invAddedTimerRef.current);
+        }
+        if (change.addedItemId) {
+          invAddedTimerRef.current = window.setTimeout(() => {
+            setInvView((view) => ({ ...view, addedItemId: null }));
+          }, 1000);
+        }
+      },
       // goto-scene responses switch scenes inside the runtime via its
       // scene registry (see PhaserRuntime.mount/setScene allScenes).
     });
@@ -81,7 +119,11 @@ export default function App() {
       return;
     }
     void runtime
-      .mount(host, sceneRef.current, projectRef.current.characters, projectRef.current.scenes)
+      .mount(host, sceneRef.current, projectRef.current.characters, projectRef.current.scenes, {
+        items: projectRef.current.items,
+        combinations: projectRef.current.combinations,
+        initialState: { entries: invEntriesRef.current },
+      })
       .then(
         () => undefined,
         (cause: unknown) => {
@@ -114,6 +156,12 @@ export default function App() {
     }
     setError(null);
     setProject(parsed.value);
+    invEntriesRef.current = parsed.value.inventory.entries;
+    setInvView({
+      entries: parsed.value.inventory.entries,
+      selectedItemId: null,
+      addedItemId: null,
+    });
     setLogs((prev) => [
       ...prev.slice(-49),
       `Loaded project "${parsed.value.name}" from ${file.name}`,
@@ -162,6 +210,36 @@ export default function App() {
               title="Current interaction (right-click cycles verbs)"
             >
               {hoverInfo.label}
+            </div>
+          )}
+          {(isPlaying || isPaused) && project.inventoryUi.visible && (
+            <div className="runtime-inventory">
+              <InventoryBar
+                items={invView.entries.flatMap((entry) => {
+                  const def = project.items.find((i) => i.id === entry.itemId);
+                  if (!def) return [] as InventoryBarItem[];
+                  return [
+                    {
+                      itemId: def.id,
+                      name: def.name,
+                      description: def.description,
+                      category: def.category,
+                      icon: def.icon,
+                      quantity: entry.quantity,
+                      usable: def.usable,
+                      combinable: def.combinable,
+                    },
+                  ];
+                })}
+                selectedItemId={invView.selectedItemId}
+                addedItemId={invView.addedItemId}
+                columns={project.inventoryUi.columns}
+                slotSize={project.inventoryUi.slotSize}
+                onSelect={(id) => runtimeRef.current?.selectInventoryItem(id)}
+                onMove={(from, to) => runtimeRef.current?.moveInventoryItem(from, to)}
+                onCombine={(a, b) => runtimeRef.current?.combineInventoryItems(a, b)}
+                onSort={() => runtimeRef.current?.sortInventory()}
+              />
             </div>
           )}
           {!isPlaying && !isPaused && (

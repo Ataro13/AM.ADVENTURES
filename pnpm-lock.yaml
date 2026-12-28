@@ -50,6 +50,9 @@ importers:
       '@am-adventure/interaction-system':
         specifier: workspace:*
         version: link:../../packages/interaction-system
+      '@am-adventure/inventory-system':
+        specifier: workspace:*
+        version: link:../../packages/inventory-system
       '@am-adventure/project-system':
         specifier: workspace:*
         version: link:../../packages/project-system
@@ -111,6 +114,9 @@ importers:
       '@am-adventure/interaction-system':
         specifier: workspace:*
         version: link:../../packages/interaction-system
+      '@am-adventure/inventory-system':
+        specifier: workspace:*
+        version: link:../../packages/inventory-system
       '@am-adventure/project-system':
         specifier: workspace:*
         version: link:../../packages/project-system
@@ -196,6 +202,25 @@ importers:
         specifier: ^3.0.5
         version: 3.2.7
 
+  packages/inventory-system:
+    dependencies:
+      '@am-adventure/core':
+        specifier: workspace:*
+        version: link:../core
+      '@am-adventure/interaction-system':
+        specifier: workspace:*
+        version: link:../interaction-system
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.5
+        version: 3.2.7
+
   packages/project-system:
     dependencies:
       '@am-adventure/character-system':
@@ -207,6 +232,9 @@ importers:
       '@am-adventure/interaction-system':
         specifier: workspace:*
         version: link:../interaction-system
+      '@am-adventure/inventory-system':
+        specifier: workspace:*
+        version: link:../inventory-system
       '@am-adventure/scene-system':
         specifier: workspace:*
         version: link:../scene-system
@@ -232,6 +260,9 @@ importers:
       '@am-adventure/interaction-system':
         specifier: workspace:*
         version: link:../interaction-system
+      '@am-adventure/inventory-system':
+        specifier: workspace:*
+        version: link:../inventory-system
       '@am-adventure/scene-system':
         specifier: workspace:*
         version: link:../scene-system

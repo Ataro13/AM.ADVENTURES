@@ -288,3 +288,13 @@ body {
   pointer-events: none;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
+
+/* Phase 05: inventory bar overlay (sits above the hover chip). */
+.runtime-inventory {
+  position: absolute;
+  left: 50%;
+  bottom: 52px;
+  transform: translateX(-50%);
+  z-index: 6;
+  pointer-events: none;
+}

@@ -38,6 +38,8 @@ interface HotspotInteractionsProps {
   hotspot: SceneHotspot;
   targets: TargetOption[];
   scenes: SceneOption[];
+  /** Project items for required-item selects + add/remove-item responses. */
+  items: Array<{ id: string; name: string }>;
   onChange(patch: Partial<SceneHotspot>): void;
 }
 
@@ -57,6 +59,8 @@ const RESPONSE_KINDS: Array<{ kind: InteractionResponse['kind']; label: string }
   { kind: 'dialog', label: 'Start dialog' },
   { kind: 'event', label: 'Fire event' },
   { kind: 'goto-scene', label: 'Go to scene' },
+  { kind: 'add-item', label: 'Add item to inventory' },
+  { kind: 'remove-item', label: 'Remove item from inventory' },
 ];
 
 function defaultCondition(kind: InteractionCondition['kind']): InteractionCondition {
@@ -90,6 +94,10 @@ function defaultResponse(kind: InteractionResponse['kind']): InteractionResponse
       return { kind, name: '', payload: '' };
     case 'goto-scene':
       return { kind, sceneId: '', entryPoint: null };
+    case 'add-item':
+      return { kind, itemId: '' };
+    case 'remove-item':
+      return { kind, itemId: '' };
   }
 }
 
@@ -102,8 +110,15 @@ export function HotspotInteractions({
   hotspot,
   targets,
   scenes,
+  items,
   onChange,
 }: HotspotInteractionsProps) {
+  const makeDefaultResponse = (kind: InteractionResponse['kind']): InteractionResponse => {
+    if (kind === 'add-item' || kind === 'remove-item') {
+      return { kind, itemId: items[0]?.id ?? '' };
+    }
+    return defaultResponse(kind);
+  };
   const [newVerb, setNewVerb] = useState<InteractionVerb>('use');
   const [newConditionKind, setNewConditionKind] =
     useState<InteractionCondition['kind']>('state-is');
@@ -224,6 +239,7 @@ export function HotspotInteractions({
                     <span className="explorer__item-meta">
                       {action.verb} · p{action.priority}
                       {action.id === hotspot.defaultActionId ? ' · default' : ''}
+                      {action.itemId ? ' · needs item' : ''}
                       {!action.enabled ? ' · off' : ''}
                     </span>
                   </button>
@@ -306,6 +322,25 @@ export function HotspotInteractions({
                         </select>
                       </label>
                     </div>
+                    <label className="field">
+                      <span>Required item (selected in inventory)</span>
+                      <select
+                        value={action.itemId ?? ''}
+                        aria-label="Required item"
+                        onChange={(event) =>
+                          patchAction(action.id, {
+                            itemId: event.target.value || null,
+                          })
+                        }
+                      >
+                        <option value="">— none —</option>
+                        {items.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <label className="field">
                       <span>Unavailable line (conditions failed)</span>
                       <input
@@ -455,7 +490,7 @@ export function HotspotInteractions({
                             aria-label="Response kind"
                             onChange={(event) => {
                               const next = [...action.responses];
-                              next[ri] = defaultResponse(
+                              next[ri] = makeDefaultResponse(
                                 event.target.value as InteractionResponse['kind'],
                               );
                               patchAction(action.id, { responses: next });
@@ -470,6 +505,7 @@ export function HotspotInteractions({
                           <ResponseFields
                             response={response}
                             scenes={scenes}
+                            items={items}
                             targetDatalistId={targetDatalistId}
                             onPatch={(patch) => {
                               const next = [...action.responses];
@@ -512,7 +548,7 @@ export function HotspotInteractions({
                         variant="ghost"
                         onClick={() =>
                           patchAction(action.id, {
-                            responses: [...action.responses, defaultResponse(newResponseKind)],
+                            responses: [...action.responses, makeDefaultResponse(newResponseKind)],
                           })
                         }
                       >
@@ -563,11 +599,13 @@ export function HotspotInteractions({
 function ResponseFields({
   response,
   scenes,
+  items,
   targetDatalistId,
   onPatch,
 }: {
   response: InteractionResponse;
   scenes: SceneOption[];
+  items: Array<{ id: string; name: string }>;
   targetDatalistId: string;
   onPatch(patch: Partial<InteractionResponse>): void;
 }) {
@@ -716,6 +754,24 @@ function ResponseFields({
             }
           />
         </>
+      );
+    case 'add-item':
+    case 'remove-item':
+      return (
+        <select
+          value={response.itemId}
+          aria-label="Response item"
+          onChange={(event) =>
+            onPatch({ itemId: event.target.value } as Partial<InteractionResponse>)
+          }
+        >
+          <option value="">— choose item —</option>
+          {items.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
       );
     case 'goto-scene':
       return (

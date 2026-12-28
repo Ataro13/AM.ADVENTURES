@@ -1,6 +1,8 @@
 import './styles.css';
 
 export { Button } from './Button.js';
+export { InventoryBar } from './InventoryBar.js';
+export type { InventoryBarItem, InventoryBarProps } from './InventoryBar.js';
 export type { ButtonProps, ButtonVariant } from './Button.js';
 export { cx } from './cx.js';
 export {
@@ -24,6 +26,7 @@ export {
   PlusIcon,
   RedoIcon,
   SaveIcon,
+  SortIcon,
   SquareIcon,
   StopIcon,
   TrashIcon,

@@ -35,6 +35,13 @@ import type {
   AnimationKind,
   CharacterDefinition,
 } from '@am-adventure/character-system';
+import { createItemCombination, createItemDefinition } from '@am-adventure/inventory-system';
+import type {
+  InventoryState,
+  InventoryUiSettings,
+  ItemCombination,
+  ItemDefinition,
+} from '@am-adventure/inventory-system';
 import type {
   BackgroundLayerKind,
   EntityKind,
@@ -78,6 +85,10 @@ export interface EditorState {
   selectedCharacterInstanceId: string | null;
   /** Character definition open in the Character Editor dialog, if any. */
   characterEditorId: string | null;
+  /** Item definition open in the Item Editor dialog, if any (Phase 05). */
+  itemEditorId: string | null;
+  /** Combination open in the Combination Editor dialog, if any (Phase 05). */
+  combinationEditorId: string | null;
   /** Editor preference (not persisted in the project): snap edits to grid. */
   snapToGrid: boolean;
   runtimeState: RuntimeState;
@@ -157,6 +168,21 @@ export interface EditorState {
   deletePlacedCharacter(instanceId: string): void;
   duplicatePlacedCharacter(instanceId: string): void;
   selectCharacterInstance(instanceId: string | null): void;
+
+  /* items + combinations + inventory (Phase 05) */
+  addItem(name?: string): void;
+  duplicateItem(itemId: string): void;
+  deleteItem(itemId: string): void;
+  updateItem(itemId: string, patch: Partial<ItemDefinition>): void;
+  openItemEditor(itemId: string | null): void;
+  addCombination(): void;
+  duplicateCombination(combinationId: string): void;
+  deleteCombination(combinationId: string): void;
+  updateCombination(combinationId: string, patch: Partial<ItemCombination>): void;
+  openCombinationEditor(combinationId: string | null): void;
+  /** Runtime inventory sync (no undo history; autosaved with the project). */
+  setInventory(state: InventoryState): void;
+  updateInventoryUi(patch: Partial<InventoryUiSettings>): void;
 
   /* selection */
   selectEntities(ids: string[]): void;
@@ -387,6 +413,15 @@ export function createEditorStore(deps: EditorDeps) {
         next.characters.some((c) => c.id === current.characterEditorId)
           ? current.characterEditorId
           : null,
+      itemEditorId:
+        current.itemEditorId !== null && next.items.some((i) => i.id === current.itemEditorId)
+          ? current.itemEditorId
+          : null,
+      combinationEditorId:
+        current.combinationEditorId !== null &&
+        next.combinations.some((c) => c.id === current.combinationEditorId)
+          ? current.combinationEditorId
+          : null,
       past: options.resetHistory
         ? []
         : options.history && previous
@@ -434,6 +469,8 @@ export function createEditorStore(deps: EditorDeps) {
       ...EMPTY_SELECTION,
       snapToGrid: true,
       characterEditorId: null,
+      itemEditorId: null,
+      combinationEditorId: null,
       runtimeState: 'idle',
       consoleEntries: [],
       past: [],
@@ -1207,6 +1244,163 @@ export function createEditorStore(deps: EditorDeps) {
 
       openCharacterEditor(characterId) {
         set({ characterEditorId: characterId });
+      },
+
+      /* --------------------------------------- items + inventory (Phase 05) */
+
+      addItem(name) {
+        const project = get().project;
+        if (!project) return;
+        const item = createItemDefinition(createId('item'), {
+          name: name ?? `Item ${project.items.length + 1}`,
+        });
+        const next = touchProject({ ...project, items: [...project.items, item] });
+        applyProject(set, get, next, { history: true });
+        set({ itemEditorId: item.id });
+        logger.info(`Created item "${item.name}"`, 'editor');
+      },
+
+      duplicateItem(itemId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.items.find((i) => i.id === itemId);
+        if (!source) return;
+        const copy: ItemDefinition = {
+          ...source,
+          id: createId('item'),
+          name: `${source.name} copy`.slice(0, 120),
+        };
+        const next = touchProject({ ...project, items: [...project.items, copy] });
+        applyProject(set, get, next, { history: true });
+        logger.info(`Duplicated item "${source.name}"`, 'editor');
+      },
+
+      deleteItem(itemId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.items.find((i) => i.id === itemId);
+        if (!source) return;
+        const referencesItem = (c: ItemCombination): boolean =>
+          c.inputs.includes(itemId) ||
+          c.resultItemId === itemId ||
+          c.alternativeResults.some((a) => a.resultItemId === itemId);
+        const next = touchProject({
+          ...project,
+          items: project.items.filter((i) => i.id !== itemId),
+          combinations: project.combinations.filter((c) => !referencesItem(c)),
+          inventory: {
+            entries: project.inventory.entries.filter((e) => e.itemId !== itemId),
+          },
+          scenes: project.scenes.map((scene) => ({
+            ...scene,
+            hotspots: scene.hotspots.map((hotspot) => ({
+              ...hotspot,
+              interactions: hotspot.interactions.map((action) => ({
+                ...action,
+                itemId: action.itemId === itemId ? null : action.itemId,
+                responses: action.responses.filter(
+                  (r) =>
+                    !((r.kind === 'add-item' || r.kind === 'remove-item') && r.itemId === itemId),
+                ),
+              })),
+            })),
+          })),
+        });
+        applyProject(set, get, next, { history: true });
+        set({ itemEditorId: null });
+        logger.info(
+          `Deleted item "${source.name}" (combinations, inventory and item actions cleaned up)`,
+          'editor',
+        );
+      },
+
+      updateItem(itemId, patch) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          items: project.items.map((i) => (i.id === itemId ? { ...i, ...patch, id: i.id } : i)),
+        });
+        applyProject(set, get, next, { history: true });
+      },
+
+      openItemEditor(itemId) {
+        set({ itemEditorId: itemId });
+      },
+
+      addCombination() {
+        const project = get().project;
+        if (!project) return;
+        const combination = createItemCombination(createId('combination'));
+        const next = touchProject({
+          ...project,
+          combinations: [...project.combinations, combination],
+        });
+        applyProject(set, get, next, { history: true });
+        set({ combinationEditorId: combination.id });
+        logger.info('Created combination — pick inputs and a result', 'editor');
+      },
+
+      duplicateCombination(combinationId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.combinations.find((c) => c.id === combinationId);
+        if (!source) return;
+        const copy: ItemCombination = {
+          ...source,
+          id: createId('combination'),
+          name: source.name ? `${source.name} copy`.slice(0, 120) : source.name,
+        };
+        const next = touchProject({
+          ...project,
+          combinations: [...project.combinations, copy],
+        });
+        applyProject(set, get, next, { history: true });
+        logger.info('Duplicated combination', 'editor');
+      },
+
+      deleteCombination(combinationId) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          combinations: project.combinations.filter((c) => c.id !== combinationId),
+        });
+        applyProject(set, get, next, { history: true });
+        set({ combinationEditorId: null });
+        logger.info('Deleted combination', 'editor');
+      },
+
+      updateCombination(combinationId, patch) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          combinations: project.combinations.map((c) =>
+            c.id === combinationId ? { ...c, ...patch, id: c.id } : c,
+          ),
+        });
+        applyProject(set, get, next, { history: true });
+      },
+
+      openCombinationEditor(combinationId) {
+        set({ combinationEditorId: combinationId });
+      },
+
+      setInventory(state) {
+        const project = get().project;
+        if (!project) return;
+        applyProject(set, get, { ...project, inventory: state }, { history: false });
+      },
+
+      updateInventoryUi(patch) {
+        const project = get().project;
+        if (!project) return;
+        const next = touchProject({
+          ...project,
+          inventoryUi: { ...project.inventoryUi, ...patch },
+        });
+        applyProject(set, get, next, { history: true });
       },
 
       /* ------------------------------------------------- placed characters */

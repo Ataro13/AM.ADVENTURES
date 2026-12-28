@@ -359,6 +359,7 @@ export function Inspector({ project, scene }: InspectorProps) {
               ...scene.entities.map((e) => ({ id: e.id, label: `object: ${e.name}` })),
             ]}
             scenes={project.scenes.map((sc) => ({ id: sc.id, name: sc.name }))}
+            items={project.items.map((i) => ({ id: i.id, name: i.name }))}
             onChange={patchHotspot}
           />
           <div className="inspector__actions">

@@ -156,20 +156,20 @@ test('phase 02: demo room, layer lock, scene duplicate, draw hotspot + walkable 
   // Demo room: embedded background image, 5 objects, 3 hotspots, 1 walkable area.
   await expect(page.locator('img.scene-bg')).toBeVisible();
   await expect(explorer.getByText('Hero', { exact: true }).first()).toBeVisible();
-  await expect(explorer.getByText(/Hotspots — 5/)).toBeVisible();
+  await expect(explorer.getByText(/Hotspots — 7/)).toBeVisible();
   await expect(explorer.getByText('Main Floor', { exact: true })).toBeVisible();
   await expect(explorer.getByText(/Walkable Areas — 1/)).toBeVisible();
 
   // Layer locking: locking Objects blocks adding objects to it.
   await page.getByRole('button', { name: 'Lock layer Objects' }).click();
   await page.getByRole('button', { name: 'Add rectangle object' }).click();
-  await expect(explorer.getByText(/Objects — 6/)).toBeVisible();
+  await expect(explorer.getByText(/Objects — 8/)).toBeVisible();
   await page.getByRole('button', { name: 'Unlock layer Objects' }).click();
 
   // Scene duplication creates an activated copy with fresh content ids.
   await page.getByRole('button', { name: 'Duplicate scene Main Scene' }).click();
   await expect(explorer.getByText('Main Scene Copy', { exact: true })).toBeVisible();
-  await expect(explorer.getByText(/Hotspots — 5/)).toBeVisible();
+  await expect(explorer.getByText(/Hotspots — 7/)).toBeVisible();
 
   // Switch back to the original scene.
   await explorer.getByRole('button', { name: /^Main Scene 1280/ }).click();
@@ -192,7 +192,7 @@ test('phase 02: demo room, layer lock, scene duplicate, draw hotspot + walkable 
   await page.mouse.move(b.x, b.y, { steps: 8 });
   await page.mouse.up();
   await expect(page.locator('section[aria-label="Selected hotspot"]')).toBeVisible();
-  await expect(explorer.getByText(/Hotspots — 6/)).toBeVisible();
+  await expect(explorer.getByText(/Hotspots — 8/)).toBeVisible();
 
   // Draw a polygon walkable area with the Walk Area tool (double-click to finish).
   await page.getByRole('button', { name: 'Walk Area' }).click();
@@ -214,7 +214,7 @@ test('phase 02: demo room, layer lock, scene duplicate, draw hotspot + walkable 
   await expect(page.getByText(/Autosaved/)).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Project explorer')).toBeVisible();
-  await expect(page.getByLabel('Project explorer').getByText(/Hotspots — 6/)).toBeVisible();
+  await expect(page.getByLabel('Project explorer').getByText(/Hotspots — 8/)).toBeVisible();
   await expect(page.getByLabel('Project explorer').getByText(/Walkable Areas — 2/)).toBeVisible();
   await expect(
     page.getByLabel('Project explorer').getByText('Main Scene', { exact: true }),
@@ -385,5 +385,115 @@ test('phase 04: interactions — examine window, open door to Street, talk to Br
   await page.mouse.click(door.x, door.y);
   await expect(consolePanel.getByText(/nothing to say/)).toBeVisible({ timeout: 15000 });
 
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+});
+
+test('phase 05: inventory — pick up rope & hook, show rope to Bram, combine, hook the window, persist', async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  await createProject(page, 'Phase Five E2E');
+
+  const explorer = page.getByLabel('Project explorer');
+  const consolePanel = page.getByLabel('Console');
+
+  // Roster: demo items + combination, editors open from the explorer.
+  await expect(explorer.getByText(/Items — 3/)).toBeVisible();
+  await expect(explorer.getByText(/Combinations — 1/)).toBeVisible();
+
+  const itemsSection = explorer.locator('.explorer__section', { hasText: 'Items — 3' });
+  await itemsSection.getByRole('button', { name: /Rope/ }).first().click();
+  const itemDialog = page.getByRole('dialog', { name: /Item editor — Rope/ });
+  await expect(itemDialog).toBeVisible();
+  await expect(itemDialog.locator('textarea').first()).toHaveValue(/sturdy coil of hemp rope/);
+  await page.getByRole('button', { name: 'Close item editor' }).click();
+  await expect(itemDialog).toBeHidden();
+
+  const combosSection = explorer.locator('.explorer__section', { hasText: 'Combinations — 1' });
+  await combosSection.getByRole('button', { name: /Knot the grappling hook/ }).click();
+  const comboDialog = page.getByRole('dialog', { name: 'Combination editor' });
+  await expect(comboDialog).toBeVisible();
+  await expect(comboDialog.locator('.combination-preview')).toContainText('Grappling Hook');
+  await expect(comboDialog.locator('.combination-preview')).toContainText('Rope');
+  await page.getByRole('button', { name: 'Close combination editor' }).click();
+  await expect(comboDialog).toBeHidden();
+
+  // Runtime: the demo puzzle (Rope + Iron Hook = Grappling Hook).
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const canvas = page.locator('.viewport__phaser-host canvas');
+  await expect(canvas).toBeVisible();
+  await page.waitForTimeout(1500);
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  const at = (fx: number, fy: number) => ({
+    x: box!.x + box!.width * fx,
+    y: box!.y + box!.height * fy,
+  });
+  const slot = (titlePrefix: string) => page.locator(`.am-inventory-slot[title^="${titlePrefix}"]`);
+
+  // Pick up the Rope from the work table (hover first: proves the scene
+  // pointer handlers are live before clicking).
+  const ropePoint = at(486 / 1280, 533 / 720);
+  await page.mouse.move(ropePoint.x, ropePoint.y);
+  await expect(page.locator('.viewport__hover-chip')).toHaveText('Pick up Rope', {
+    timeout: 20000,
+  });
+  await page.mouse.click(ropePoint.x, ropePoint.y);
+  await expect(consolePanel.getByText(/Picked up "Rope"/)).toBeVisible({ timeout: 60000 });
+  await expect(slot('Rope')).toBeVisible();
+
+  // Select it, then try it on the Door (wrong target -> reaction, kept selected).
+  await slot('Rope').click();
+  await expect(consolePanel.getByText(/Selected "Rope"/)).toBeVisible({ timeout: 10000 });
+  await expect(slot('Rope')).toHaveAttribute('data-selected', 'true');
+  const doorPoint = at(1120 / 1280, 396 / 720);
+  await page.mouse.click(doorPoint.x, doorPoint.y);
+  await expect(consolePanel.getByText(/"Rope" doesn't work on "Door"/)).toBeVisible({
+    timeout: 15000,
+  });
+
+  // Use the Rope on Bram the NPC (he answers; the rope is not consumed).
+  const bramPoint = at(819 / 1280, 520 / 720);
+  await page.mouse.click(bramPoint.x, bramPoint.y);
+  await expect(consolePanel.getByText(/"Bram" says: "Hemp rope, well kept/)).toBeVisible({
+    timeout: 60000,
+  });
+  await expect(slot('Rope')).not.toHaveAttribute('data-selected', 'true');
+
+  // Pick up the Iron Hook from the floor.
+  const hookPoint = at(981 / 1280, 520 / 720);
+  await page.mouse.click(hookPoint.x, hookPoint.y);
+  await expect(consolePanel.getByText(/Picked up "Iron Hook"/)).toBeVisible({ timeout: 60000 });
+  await expect(slot('Iron Hook')).toBeVisible();
+  await expect(page.locator('.am-inventory-slot[data-item-id]')).toHaveCount(2);
+
+  // Combine: drag the Rope onto the Iron Hook.
+  await slot('Rope').dragTo(slot('Iron Hook'));
+  await expect(
+    consolePanel.getByText(/Combination: Rope \+ Iron Hook = "Grappling Hook"/),
+  ).toBeVisible({ timeout: 20000 });
+  await expect(slot('Grappling Hook')).toBeVisible();
+  await expect(page.locator('.am-inventory-slot[data-item-id]')).toHaveCount(1);
+
+  // Use the Grappling Hook on the Window hotspot.
+  await slot('Grappling Hook').click();
+  await expect(consolePanel.getByText(/Selected "Grappling Hook"/)).toBeVisible({ timeout: 10000 });
+  const windowPoint = at(1024 / 1280, 216 / 720);
+  await page.mouse.click(windowPoint.x, windowPoint.y);
+  await expect(consolePanel.getByText(/Used "Grappling Hook" on "Window"/)).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(consolePanel.getByText(/Event "window-hooked"/)).toBeVisible({ timeout: 60000 });
+
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+
+  // Persistence: reload (autosave) and Play again — the grappling hook is
+  // still carried, exactly as saved.
+  await page.reload();
+  await expect(page.getByLabel('Project explorer')).toBeVisible();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('.viewport__phaser-host canvas')).toBeVisible();
+  await expect(slot('Grappling Hook')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('.am-inventory-slot[data-item-id]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
 });

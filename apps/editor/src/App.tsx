@@ -18,6 +18,8 @@ import { ProjectManager } from './components/ProjectManager.js';
 import { NewProjectDialog } from './components/NewProjectDialog.js';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog.js';
 import { CharacterEditor } from './components/CharacterEditor.js';
+import { ItemEditor } from './components/ItemEditor.js';
+import { CombinationEditor } from './components/CombinationEditor.js';
 import { Dialog } from './components/Dialog.js';
 import type { RecentProject } from '@am-adventure/project-system';
 
@@ -51,6 +53,8 @@ export default function App() {
   const future = useEditorStore((s) => s.future);
   const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
   const characterEditorId = useEditorStore((s) => s.characterEditorId);
+  const itemEditorId = useEditorStore((s) => s.itemEditorId);
+  const combinationEditorId = useEditorStore((s) => s.combinationEditorId);
 
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [showExplorer, setShowExplorer] = useState(true);
@@ -526,10 +530,11 @@ export default function App() {
       {dialog === 'settings' && (
         <ProjectSettingsDialog
           project={project}
-          onSave={(name, settings) => {
+          onSave={(name, settings, inventoryUi) => {
             const state = useEditorStore.getState();
             state.updateProjectName(name);
             state.updateProjectSettings(settings);
+            state.updateInventoryUi(inventoryUi);
           }}
           onClose={() => setDialog(null)}
         />
@@ -538,6 +543,18 @@ export default function App() {
         <CharacterEditor
           characterId={characterEditorId}
           onClose={() => useEditorStore.getState().openCharacterEditor(null)}
+        />
+      )}
+      {itemEditorId && project.items.some((i) => i.id === itemEditorId) && (
+        <ItemEditor
+          itemId={itemEditorId}
+          onClose={() => useEditorStore.getState().openItemEditor(null)}
+        />
+      )}
+      {combinationEditorId && project.combinations.some((c) => c.id === combinationEditorId) && (
+        <CombinationEditor
+          combinationId={combinationEditorId}
+          onClose={() => useEditorStore.getState().openCombinationEditor(null)}
         />
       )}
       {dialog === 'about' && (

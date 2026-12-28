@@ -454,3 +454,89 @@ describe('editor store — open from text', () => {
     expect(scene.backgrounds).toHaveLength(1);
   });
 });
+
+describe('editor store — Phase 05 items, combinations, inventory', () => {
+  it('adds, updates, duplicates and deletes items (editor opens on create)', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Items', {});
+    const state = () => store.getState();
+
+    state().addItem('Brass Key');
+    const key = state().project!.items.find((i) => i.name === 'Brass Key')!;
+    expect(key).toBeDefined();
+    expect(state().itemEditorId).toBe(key.id);
+
+    state().updateItem(key.id, { category: 'key', usable: false });
+    const updated = state().project!.items.find((i) => i.id === key.id)!;
+    expect(updated.category).toBe('key');
+    expect(updated.usable).toBe(false);
+
+    state().duplicateItem(key.id);
+    expect(state().project!.items).toHaveLength(5); // 3 demo + new + copy
+    expect(state().project!.items.some((i) => i.name === 'Brass Key copy')).toBe(true);
+  });
+
+  it('setInventory syncs runtime state into the saved project', async () => {
+    const { store, storage } = makeStore();
+    await store.getState().newProject('Inv', {});
+    const grappling = store.getState().project!.items.find((i) => i.name === 'Grappling Hook')!;
+
+    store.getState().setInventory({ entries: [{ itemId: grappling.id, quantity: 1 }] });
+    await flush();
+    const saved = await storage.load();
+    expect(saved?.inventory.entries).toEqual([{ itemId: grappling.id, quantity: 1 }]);
+    // Runtime sync must not flood undo history.
+    expect(store.getState().past).toHaveLength(0);
+  });
+
+  it('deleteItem cascades to combinations, inventory and hotspot item actions', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Cascade', {});
+    const state = () => store.getState();
+    const rope = state().project!.items.find((i) => i.name === 'Rope')!;
+    const grappling = state().project!.items.find((i) => i.name === 'Grappling Hook')!;
+
+    state().setInventory({ entries: [{ itemId: rope.id, quantity: 1 }] });
+    state().deleteItem(rope.id);
+
+    const project = state().project!;
+    expect(project.items.some((i) => i.id === rope.id)).toBe(false);
+    expect(project.combinations).toHaveLength(0); // recipe consumed the rope
+    expect(project.inventory.entries).toEqual([]);
+    const scene = getActiveScene(project);
+    const bram = scene.hotspots.find((h) => h.name === 'Bram')!;
+    expect(bram.interactions.every((a) => a.itemId !== rope.id)).toBe(true);
+    const ropeHotspot = scene.hotspots.find((h) => h.name === 'Rope')!;
+    const take = ropeHotspot.interactions.find((a) => a.verb === 'pick-up')!;
+    expect(take.responses.some((r) => r.kind === 'add-item')).toBe(false);
+    expect(project.items.some((i) => i.id === grappling.id)).toBe(true);
+  });
+
+  it('combination CRUD + inventory UI settings', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Combos', {});
+    const state = () => store.getState();
+
+    state().addCombination();
+    expect(state().project!.combinations).toHaveLength(2);
+    const created = state().project!.combinations[1]!;
+    expect(state().combinationEditorId).toBe(created.id);
+
+    state().updateCombination(created.id, { name: 'Test recipe' });
+    expect(state().project!.combinations[1]!.name).toBe('Test recipe');
+
+    state().duplicateCombination(created.id);
+    expect(state().project!.combinations).toHaveLength(3);
+
+    state().deleteCombination(created.id);
+    expect(state().project!.combinations).toHaveLength(2);
+    expect(state().combinationEditorId).toBeNull();
+
+    state().updateInventoryUi({ columns: 4, slotSize: 52, visible: false });
+    expect(state().project!.inventoryUi).toMatchObject({
+      columns: 4,
+      slotSize: 52,
+      visible: false,
+    });
+  });
+});

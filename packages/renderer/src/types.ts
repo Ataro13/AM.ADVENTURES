@@ -12,6 +12,11 @@ import type {
   InteractionAction,
   InteractionVerb,
 } from '@am-adventure/interaction-system';
+import type {
+  InventoryState,
+  ItemCombination,
+  ItemDefinition,
+} from '@am-adventure/inventory-system';
 
 /**
  * Pure render-model mapping from a scene document (format v2).
@@ -462,12 +467,29 @@ export interface HoverInteractionInfo {
   /** Full label such as `Open Door`. */
   label: string;
   cursorKind: CursorKind;
+  /** Selected inventory item applied to this hotspot (Phase 05), if any. */
+  itemId: string | null;
 }
 
 /** Parses a `#RRGGBB` string into a Phaser-friendly 0xRRGGBB number. */
 export function hexToNumber(hex: string): number {
   const parsed = Number.parseInt(hex.replace('#', ''), 16);
   return Number.isNaN(parsed) ? 0x111114 : parsed;
+}
+
+/** Inventory data handed to the runtime at mount time (Phase 05). */
+export interface InventoryRuntimeData {
+  items: readonly ItemDefinition[];
+  combinations: readonly ItemCombination[];
+  initialState: InventoryState;
+}
+
+/** Change details accompanying an `onInventoryChange` callback. */
+export interface InventoryChangeInfo {
+  /** Item just added (pickup/combine result) — drives the pickup animation. */
+  addedItemId: string | null;
+  /** Currently selected inventory item id, or null. */
+  selectedItemId: string | null;
 }
 
 export interface RuntimeCallbacks {
@@ -483,6 +505,8 @@ export interface RuntimeCallbacks {
   onSceneTransition?: (sceneId: string) => void;
   /** A response requested a named sound (hosts decide how to play it). */
   onSound?: (name: string) => void;
+  /** Inventory contents/selection changed (Phase 05); hosts persist/render. */
+  onInventoryChange?: (state: InventoryState, change: InventoryChangeInfo) => void;
   onStateChange?: (state: RuntimeState) => void;
   onLog?: (level: 'info' | 'warn' | 'error', message: string) => void;
   onError?: (error: AppError) => void;

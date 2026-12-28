@@ -12,9 +12,25 @@ import {
 import type { CharacterMovement } from '@am-adventure/character-system';
 import type { CharacterDefinition } from '@am-adventure/character-system';
 import {
+  addItem as addItemToState,
+  applyCombination,
+  countOf as countItem,
+  genericCombinationFailure,
+  moveEntry as moveInventoryEntry,
+  removeItem as removeItemFromState,
+  resolveCombination,
+  sortEntries as sortInventoryEntries,
+} from '@am-adventure/inventory-system';
+import type {
+  InventoryState,
+  ItemCombination,
+  ItemDefinition,
+} from '@am-adventure/inventory-system';
+import {
   INTERACTION_VERBS,
   actionHoverLabel,
   animationKindForVerb,
+  areConditionsMet,
   cursorKindForVerb,
   genericUnavailableLine,
   genericWrongLine,
@@ -41,6 +57,7 @@ import {
 } from './types.js';
 import type {
   HoverInteractionInfo,
+  InventoryRuntimeData,
   RenderCharacterModel,
   RenderHotspotModel,
   RenderModel,
@@ -122,6 +139,19 @@ export class PhaserRuntime {
   private lastSceneId: string | null = null;
   /** All scenes known to the runtime, for goto-scene responses (Phase 04). */
   private scenesRegistry: Scene[] = [];
+  /** Phase 05: inventory definitions + carried state (seeded at mount). */
+  private inventoryItems: readonly ItemDefinition[] = [];
+  private inventoryCombinations: readonly ItemCombination[] = [];
+  private inventoryState: InventoryState = { entries: [] };
+  private selectedItemId: string | null = null;
+  private inventoryApiRef: {
+    current: {
+      select: (itemId: string | null) => void;
+      move: (fromIndex: number, toIndex: number) => void;
+      sort: () => void;
+      combine: (aId: string, bId: string) => void;
+    } | null;
+  } = { current: null };
   private readonly callbacks: RuntimeCallbacks;
 
   constructor(callbacks: RuntimeCallbacks = {}) {
@@ -157,6 +187,44 @@ export class PhaserRuntime {
     return this.characterStateFn?.(instanceId) ?? null;
   }
 
+  /** Current carried inventory (Phase 05); a copy, safe to persist. */
+  getInventory(): InventoryState {
+    return { entries: this.inventoryState.entries.map((entry) => ({ ...entry })) };
+  }
+
+  getSelectedItemId(): string | null {
+    return this.selectedItemId;
+  }
+
+  /** Selects an inventory item for use on hotspots (null = deselect). */
+  selectInventoryItem(itemId: string | null): void {
+    this.inventoryApiRef.current?.select(itemId);
+  }
+
+  /** Reorders inventory entries (drag & drop in the host UI). */
+  moveInventoryItem(fromIndex: number, toIndex: number): void {
+    this.inventoryApiRef.current?.move(fromIndex, toIndex);
+  }
+
+  /** Sorts the inventory alphabetically by item name. */
+  sortInventory(): void {
+    this.inventoryApiRef.current?.sort();
+  }
+
+  /** Tries to combine two carried items (drag one onto the other). */
+  combineInventoryItems(aId: string, bId: string): void {
+    this.inventoryApiRef.current?.combine(aId, bId);
+  }
+
+  private seedInventory(data: InventoryRuntimeData): void {
+    this.inventoryItems = data.items;
+    this.inventoryCombinations = data.combinations;
+    this.inventoryState = {
+      entries: data.initialState.entries.map((entry) => ({ ...entry })),
+    };
+    this.selectedItemId = null;
+  }
+
   /**
    * Mounts (or reuses) the Phaser game inside `container` and starts
    * rendering `scene` with its `characters` definitions. Safe to call
@@ -167,9 +235,13 @@ export class PhaserRuntime {
     scene: Scene,
     characters: readonly CharacterDefinition[] = [],
     allScenes?: readonly Scene[],
+    inventoryData?: InventoryRuntimeData,
   ): Promise<void> {
     this.charactersRef.current = characters;
     this.scenesRegistry = allScenes ? [...allScenes] : [scene];
+    if (inventoryData) {
+      this.seedInventory(inventoryData);
+    }
     if (this.game) {
       this.setScene(scene, characters);
       this.play();
@@ -202,6 +274,7 @@ export class PhaserRuntime {
     const verbMemory = new Map<string, { verb: InteractionVerb; manual: boolean }>();
     const entityObjects = new Map<string, Phaser.GameObjects.GameObject[]>();
     const cursorCssByKind = new Map<string, string>();
+    const itemCursorCache = new Map<string, string>();
     let hoverHotspotId: string | null = null;
     let hoverVerb: InteractionVerb | null = null;
     let lastPointer: Vec2 | null = null;
@@ -469,6 +542,148 @@ export class PhaserRuntime {
       }
     };
 
+    /* ---------------------------------------------- Phase 05: inventory */
+
+    const itemById = (itemId: string): ItemDefinition | null =>
+      this.inventoryItems.find((item) => item.id === itemId) ?? null;
+
+    const itemNameOf = (itemId: string): string => itemById(itemId)?.name || itemId;
+
+    const emitInventoryChange = (addedItemId: string | null): void => {
+      const snapshot: InventoryState = {
+        entries: this.inventoryState.entries.map((entry) => ({ ...entry })),
+      };
+      this.callbacks.onInventoryChange?.(snapshot, {
+        addedItemId,
+        selectedItemId: this.selectedItemId,
+      });
+    };
+
+    const sayAsPlayer = (text: string): void => {
+      const phaserScene = sceneInstance;
+      const rt = playerRuntime();
+      if (!rt || !phaserScene) return;
+      showBubble(phaserScene, rt, text, phaserScene.time.now);
+      this.log('info', `Character "${rt.model.name}" says: "${text}"`);
+    };
+
+    const addItemToInventory = (itemId: string, quantity: number, viaCombine: boolean): boolean => {
+      const def = itemById(itemId);
+      if (!def) {
+        this.log('warn', `Unknown item "${itemId}"`);
+        return false;
+      }
+      this.inventoryState = addItemToState(this.inventoryState, itemId, quantity);
+      this.log('info', viaCombine ? `Combined into "${def.name}"` : `Picked up "${def.name}"`);
+      const sound = viaCombine ? def.sounds.combine : def.sounds.pickup;
+      if (sound) {
+        this.log('info', `Sound: "${sound}"`);
+        this.callbacks.onSound?.(sound);
+      }
+      if (!viaCombine && def.animations.pickup) {
+        const player = playerRuntime();
+        if (player) {
+          playClipByKind(player, def.animations.pickup);
+        }
+      }
+      emitInventoryChange(itemId);
+      return true;
+    };
+
+    const removeItemFromInventory = (itemId: string, quantity: number): boolean => {
+      const result = removeItemFromState(this.inventoryState, itemId, quantity);
+      if (result.removed === 0) {
+        return false;
+      }
+      this.inventoryState = result.state;
+      this.log('info', `Removed "${itemNameOf(itemId)}" from inventory`);
+      if (this.selectedItemId && countItem(this.inventoryState, this.selectedItemId) === 0) {
+        this.selectedItemId = null;
+      }
+      emitInventoryChange(null);
+      return true;
+    };
+
+    const combineItems = (aId: string, bId: string): void => {
+      const candidates = this.inventoryCombinations.filter(
+        (c) => c.inputs.length > 0 && c.inputs.every((id) => id === aId || id === bId),
+      );
+      const resolution = resolveCombination(candidates, this.inventoryState, interactionContext());
+      if (resolution.status === 'ok') {
+        const applied = applyCombination(
+          this.inventoryState,
+          resolution.combination,
+          resolution.resultItemId,
+        );
+        this.inventoryState = applied.state;
+        const resultDef = resolution.resultItemId ? itemById(resolution.resultItemId) : null;
+        const inputsText = resolution.combination.inputs.map(itemNameOf).join(' + ');
+        this.log(
+          'info',
+          `Combination: ${inputsText} = ${resultDef ? `"${resultDef.name}"` : '(nothing)'}`,
+        );
+        if (resultDef?.sounds.combine) {
+          this.log('info', `Sound: "${resultDef.sounds.combine}"`);
+          this.callbacks.onSound?.(resultDef.sounds.combine);
+        }
+        if (this.selectedItemId && countItem(this.inventoryState, this.selectedItemId) === 0) {
+          this.selectedItemId = null;
+        }
+        emitInventoryChange(resolution.resultItemId);
+        sayAsPlayer(
+          resolution.combination.successLine ||
+            (resultDef ? `There — a ${resultDef.name}.` : 'It works!'),
+        );
+        return;
+      }
+      if (resolution.status === 'blocked') {
+        const line =
+          resolution.combination.failureLine ||
+          genericCombinationFailure([itemNameOf(aId), itemNameOf(bId)]);
+        this.log('warn', `Combination blocked: ${line}`);
+        sayAsPlayer(line);
+        return;
+      }
+      const line = genericCombinationFailure([itemNameOf(aId), itemNameOf(bId)]);
+      this.log('info', `Combination failed: ${line}`);
+      sayAsPlayer(line);
+    };
+
+    this.inventoryApiRef.current = {
+      select: (itemId) => {
+        if (itemId === null) {
+          if (this.selectedItemId) {
+            const name = itemNameOf(this.selectedItemId);
+            this.selectedItemId = null;
+            this.log('info', `Deselected "${name}"`);
+            emitInventoryChange(null);
+            refreshHoverAtPointer();
+          }
+          return;
+        }
+        if (countItem(this.inventoryState, itemId) === 0) {
+          this.log('warn', `Cannot select "${itemId}": not carried`);
+          return;
+        }
+        this.selectedItemId = itemId;
+        this.log('info', `Selected "${itemNameOf(itemId)}"`);
+        emitInventoryChange(null);
+        refreshHoverAtPointer();
+      },
+      move: (fromIndex, toIndex) => {
+        const next = moveInventoryEntry(this.inventoryState, fromIndex, toIndex);
+        if (next === this.inventoryState) return;
+        this.inventoryState = next;
+        emitInventoryChange(null);
+      },
+      sort: () => {
+        this.inventoryState = sortInventoryEntries(this.inventoryState, (id) => itemNameOf(id));
+        this.log('info', 'Inventory sorted');
+        emitInventoryChange(null);
+      },
+      combine: combineItems,
+    };
+
     /** Executes response steps; `say`/`animation` steps continue async. */
     const stepResponses = (): void => {
       const run = activeRun;
@@ -493,6 +708,14 @@ export class PhaserRuntime {
           case 'set-flag': {
             interactionFlags[resp.flag] = resp.value;
             this.log('info', `Flag "${resp.flag}" set to ${resp.value}`);
+            break;
+          }
+          case 'add-item': {
+            addItemToInventory(resp.itemId, 1, false);
+            break;
+          }
+          case 'remove-item': {
+            removeItemFromInventory(resp.itemId, 1);
             break;
           }
           case 'animation': {
@@ -629,11 +852,26 @@ export class PhaserRuntime {
 
     const updateHover = (hotspot: RenderHotspotModel | null, point: Vec2 | null): void => {
       const phaserScene = sceneInstance;
+      const selectedDef = this.selectedItemId ? itemById(this.selectedItemId) : null;
+      const itemLabelFor = (hs: RenderHotspotModel): string | null => {
+        if (!selectedDef) return null;
+        const act = hs.interactions.find((a) => a.enabled && a.itemId === selectedDef.id);
+        return act && act.label ? act.label : `Use ${selectedDef.name} on ${hs.name}`;
+      };
       if (canvasEl) {
         if (hotspot && phaserScene) {
           ensureCursorTextures(phaserScene);
-          const kind = cursorKindForVerb(hoverVerb ?? 'use');
-          canvasEl.style.cursor = cursorCssByKind.get(kind) ?? 'pointer';
+          if (selectedDef?.icon) {
+            let css = itemCursorCache.get(selectedDef.icon);
+            if (!css) {
+              css = `url(${selectedDef.icon}) 16 16, auto`;
+              itemCursorCache.set(selectedDef.icon, css);
+            }
+            canvasEl.style.cursor = css;
+          } else {
+            const kind = cursorKindForVerb(hoverVerb ?? 'use');
+            canvasEl.style.cursor = cursorCssByKind.get(kind) ?? 'pointer';
+          }
         } else {
           canvasEl.style.cursor = '';
         }
@@ -642,7 +880,9 @@ export class PhaserRuntime {
       if (hoverLabel) {
         if (hotspot && point) {
           hoverLabel.setVisible(true);
-          hoverLabel.setText(actionHoverLabel(hoverVerb ?? 'use', hotspot.name));
+          hoverLabel.setText(
+            itemLabelFor(hotspot) ?? actionHoverLabel(hoverVerb ?? 'use', hotspot.name),
+          );
           hoverLabel.setPosition(point.x + 18, point.y + 20);
         } else {
           hoverLabel.setVisible(false);
@@ -654,11 +894,12 @@ export class PhaserRuntime {
               hotspotId: hotspot.id,
               hotspotName: hotspot.name,
               verb: hoverVerb,
-              label: actionHoverLabel(hoverVerb, hotspot.name),
+              label: itemLabelFor(hotspot) ?? actionHoverLabel(hoverVerb, hotspot.name),
               cursorKind: cursorKindForVerb(hoverVerb),
+              itemId: this.selectedItemId,
             }
           : null;
-      const key = info ? `${info.hotspotId}:${info.verb}` : '';
+      const key = info ? `${info.hotspotId}:${info.verb}:${info.itemId ?? ''}` : '';
       if (key !== updateHover.lastKey) {
         updateHover.lastKey = key;
         this.callbacks.onHoverInteraction?.(info);
@@ -671,7 +912,12 @@ export class PhaserRuntime {
       const model = modelRef.current;
       const hotspot = hotspotAt(model.hotspots, lastPointer);
       hoverHotspotId = hotspot?.id ?? null;
-      hoverVerb = hotspot ? currentVerbFor(hotspot) : null;
+      if (hotspot && this.selectedItemId) {
+        const act = hotspot.interactions.find((a) => a.enabled && a.itemId === this.selectedItemId);
+        hoverVerb = act?.verb ?? 'use';
+      } else {
+        hoverVerb = hotspot ? currentVerbFor(hotspot) : null;
+      }
       updateHover(hotspot, lastPointer);
       return hotspot;
     };
@@ -682,6 +928,14 @@ export class PhaserRuntime {
     };
 
     const cycleHoverVerb = (): void => {
+      if (this.selectedItemId) {
+        const name = itemNameOf(this.selectedItemId);
+        this.selectedItemId = null;
+        this.log('info', `Deselected "${name}"`);
+        emitInventoryChange(null);
+        refreshHoverAtPointer();
+        return;
+      }
       const model = modelRef.current;
       if (!lastPointer) return;
       const hotspot = hotspotAt(model.hotspots, lastPointer);
@@ -840,6 +1094,26 @@ export class PhaserRuntime {
       );
     };
 
+    /** Walks to the interaction point and queues the action for arrival. */
+    const startInteractionRun = (
+      rt: CharacterRuntime,
+      action: InteractionAction,
+      hotspot: RenderHotspotModel,
+    ): void => {
+      rt.pendingAction = { action, hotspot };
+      rt.faceTarget = hotspotAnchor(hotspot);
+      const standPoint =
+        nearestWalkablePoint(sceneRef.current, interactionPoint(hotspot, rt.movement.position)) ??
+        nearestWalkablePoint(sceneRef.current, hotspotAnchor(hotspot));
+      if (!standPoint) {
+        rt.pendingAction = null;
+        reactInPlace(rt, hotspot, action.verb, "I can't get there.");
+        return;
+      }
+      this.log('info', `Character "${rt.model.name}" walks to "${hotspot.name}"`);
+      startWalk(rt, standPoint);
+    };
+
     const handleRuntimeClick = (worldX: number, worldY: number): void => {
       const model = modelRef.current;
       const sceneDoc = sceneRef.current;
@@ -863,6 +1137,10 @@ export class PhaserRuntime {
             applyStateToEntity(step.targetId);
           } else if (step.kind === 'set-flag') {
             interactionFlags[step.flag] = step.value;
+          } else if (step.kind === 'add-item') {
+            addItemToInventory(step.itemId, 1, false);
+          } else if (step.kind === 'remove-item') {
+            removeItemFromInventory(step.itemId, 1);
           }
         }
         activeRun = null;
@@ -875,6 +1153,55 @@ export class PhaserRuntime {
       if (!hotspot) {
         startWalk(rt, point);
         return;
+      }
+
+      // Phase 05: a selected inventory item is applied to the hotspot.
+      if (this.selectedItemId) {
+        const itemDef = itemById(this.selectedItemId);
+        if (itemDef) {
+          const itemAction = hotspot.interactions.find((a) => a.enabled && a.itemId === itemDef.id);
+          if (itemAction && itemDef.usable && areConditionsMet(itemAction, interactionContext())) {
+            this.log('info', `Used "${itemDef.name}" on "${hotspot.name}"`);
+            if (itemDef.sounds.use) {
+              this.log('info', `Sound: "${itemDef.sounds.use}"`);
+              this.callbacks.onSound?.(itemDef.sounds.use);
+            }
+            if (itemDef.animations.use) {
+              playClipByKind(rt, itemDef.animations.use);
+            }
+            this.selectedItemId = null;
+            emitInventoryChange(null);
+            startInteractionRun(rt, itemAction, hotspot);
+            return;
+          }
+          if (!itemDef.usable) {
+            reactInPlace(
+              rt,
+              hotspot,
+              'use',
+              `I can't use the ${itemDef.name.toLowerCase()} like that.`,
+            );
+            return;
+          }
+          if (itemAction) {
+            reactInPlace(
+              rt,
+              hotspot,
+              itemAction.verb,
+              itemAction.unavailableLine || genericUnavailableLine(itemAction),
+            );
+            return;
+          }
+          reactInPlace(
+            rt,
+            hotspot,
+            'use',
+            hotspot.wrongActionLine ||
+              `"${itemDef.name}" on "${hotspot.name}"? No, that won't work.`,
+          );
+          this.log('info', `"${itemDef.name}" doesn't work on "${hotspot.name}"`);
+          return;
+        }
       }
 
       const mem = verbMemory.get(hotspot.id);
@@ -913,18 +1240,7 @@ export class PhaserRuntime {
       }
 
       // Run: walk to the interaction point, face the target, animate, execute.
-      rt.pendingAction = { action: resolution.action, hotspot };
-      rt.faceTarget = hotspotAnchor(hotspot);
-      const standPoint =
-        nearestWalkablePoint(sceneDoc, interactionPoint(hotspot, rt.movement.position)) ??
-        nearestWalkablePoint(sceneDoc, hotspotAnchor(hotspot));
-      if (!standPoint) {
-        rt.pendingAction = null;
-        reactInPlace(rt, hotspot, resolution.action.verb, "I can't get there.");
-        return;
-      }
-      this.log('info', `Character "${rt.model.name}" walks to "${hotspot.name}"`);
-      startWalk(rt, standPoint);
+      startInteractionRun(rt, resolution.action, hotspot);
     };
 
     const createCharacterAnimations = (
@@ -1411,6 +1727,7 @@ export class PhaserRuntime {
     this.modelRef = null;
     this.sceneRef = null;
     this.charactersRef.current = [];
+    this.selectedItemId = null;
     this.setState('stopped');
     // Only log a real teardown: stop() is also called defensively on
     // unmounts/remounts where nothing was ever mounted.

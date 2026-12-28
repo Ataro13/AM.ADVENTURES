@@ -205,3 +205,38 @@ describe('labels, cursors, animation kinds', () => {
     expect(genericWrongLine('pick-up', 'Bram')).toContain("can't pick up");
   });
 });
+
+describe('phase 05: item actions + inventory responses', () => {
+  const itemAction = createInteractionAction('use', {
+    label: 'Hook the window',
+    itemId: 'grappling-hook',
+    responses: [{ kind: 'event', name: 'window-hooked', payload: '' }],
+  });
+  const examine = createInteractionAction('examine', { label: 'Examine window' });
+
+  it('defaults itemId to null and parses add/remove-item responses', () => {
+    expect(InteractionActionSchema.parse({ id: 'a1', verb: 'use' }).itemId).toBeNull();
+    expect(itemAction.itemId).toBe('grappling-hook');
+    expect(createResponse('add-item', { itemId: 'rope' })).toEqual({
+      kind: 'add-item',
+      itemId: 'rope',
+    });
+    expect(createResponse('remove-item', { itemId: 'rope' })).toEqual({
+      kind: 'remove-item',
+      itemId: 'rope',
+    });
+  });
+
+  it('hides item actions from plain-click resolution and hover verbs', () => {
+    expect(availableActions([itemAction, examine], ctx()).map((a) => a.id)).toEqual([examine.id]);
+    // Smart click picks examine, never the item action.
+    const smart = resolveAction([itemAction, examine], ctx());
+    expect(smart.status).toBe('run');
+    if (smart.status === 'run') expect(smart.action.id).toBe(examine.id);
+    // Explicit verb matching only the item action is a wrong verb.
+    expect(resolveAction([itemAction], ctx(), { explicitVerb: 'use' }).status).toBe('none');
+    expect(resolveAction([itemAction, examine], ctx(), { explicitVerb: 'use' }).status).toBe(
+      'wrong-verb',
+    );
+  });
+});

@@ -624,6 +624,155 @@ export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) 
         )}
       </div>
 
+      {/* --------------------------------------------------------------- items */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">Items — {project.items.length}</span>
+          <Button
+            small
+            variant="ghost"
+            onClick={() => store().addItem()}
+            title="Create item (opens the Item Editor)"
+            aria-label="Create item"
+          >
+            <PlusIcon width={12} height={12} /> New
+          </Button>
+        </div>
+        {project.items.length === 0 ? (
+          <p className="explorer__empty">
+            No items yet. Create one, give it an icon, then pick it up with a pick-up hotspot
+            action.
+          </p>
+        ) : (
+          <ul className="explorer__list">
+            {project.items.map((item) => {
+              const carried =
+                project.inventory.entries.find((e) => e.itemId === item.id)?.quantity ?? 0;
+              return (
+                <li key={item.id} className="explorer__entity-row">
+                  {item.icon ? (
+                    <img
+                      className="explorer__char-thumb"
+                      src={item.icon}
+                      alt=""
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <span
+                      className="explorer__char-thumb explorer__char-thumb--empty item-thumb-fallback"
+                      aria-hidden="true"
+                    >
+                      {item.name.trim().slice(0, 2).toUpperCase() || '?'}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="explorer__item"
+                    onClick={() => store().openItemEditor(item.id)}
+                    title="Open in the item editor"
+                  >
+                    <span className="explorer__item-label">{item.name}</span>
+                    <span className="explorer__item-meta">
+                      {item.category} · {item.usable ? 'usable' : 'story'} ·{' '}
+                      {item.combinable ? 'combinable' : 'plain'} · carried {carried}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title={`Duplicate "${item.name}"`}
+                    aria-label={`Duplicate item ${item.name}`}
+                    onClick={() => store().duplicateItem(item.id)}
+                  >
+                    <CopyIcon width={13} height={13} />
+                  </button>
+                  <span className="explorer__entity-actions">
+                    <button
+                      type="button"
+                      className="explorer__entity-delete"
+                      title={`Delete "${item.name}" (combinations and inventory cleaned up)`}
+                      aria-label={`Delete item ${item.name}`}
+                      onClick={() => store().deleteItem(item.id)}
+                    >
+                      <TrashIcon width={13} height={13} />
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      {/* ---------------------------------------------------------- combinations */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">
+            Combinations — {project.combinations.length}
+          </span>
+          <Button
+            small
+            variant="ghost"
+            onClick={() => store().addCombination()}
+            title="Create combination (opens the Combination Editor)"
+            aria-label="Create combination"
+          >
+            <PlusIcon width={12} height={12} /> New
+          </Button>
+        </div>
+        {project.combinations.length === 0 ? (
+          <p className="explorer__empty">
+            No combinations yet. Combine e.g. Rope + Hook into a Grappling Hook.
+          </p>
+        ) : (
+          <ul className="explorer__list">
+            {project.combinations.map((combination) => {
+              const nameOf = (id: string | null) =>
+                id === null ? '(nothing)' : (project.items.find((i) => i.id === id)?.name ?? id);
+              return (
+                <li key={combination.id} className="explorer__entity-row">
+                  <button
+                    type="button"
+                    className="explorer__item"
+                    onClick={() => store().openCombinationEditor(combination.id)}
+                    title="Open in the combination editor"
+                  >
+                    <span className="explorer__item-label">
+                      {combination.name || 'Combination'}
+                    </span>
+                    <span className="explorer__item-meta">
+                      {combination.inputs.map(nameOf).join(' + ')} →{' '}
+                      {nameOf(combination.resultItemId)}
+                      {combination.consumeInputs ? ' · consumes' : ' · keeps inputs'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title="Duplicate combination"
+                    aria-label="Duplicate combination"
+                    onClick={() => store().duplicateCombination(combination.id)}
+                  >
+                    <CopyIcon width={13} height={13} />
+                  </button>
+                  <span className="explorer__entity-actions">
+                    <button
+                      type="button"
+                      className="explorer__entity-delete"
+                      title="Delete combination"
+                      aria-label="Delete combination"
+                      onClick={() => store().deleteCombination(combination.id)}
+                    >
+                      <TrashIcon width={13} height={13} />
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
       {/* ----------------------------------------------------------- walkable areas */}
       <div className="explorer__section">
         <div className="explorer__section-row">
