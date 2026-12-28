@@ -32,7 +32,7 @@
     "targets": "all",
     "category": "DeveloperTool",
     "shortDescription": "AM.ADVENTURE Editor by AM.GAMES",
-    "longDescription": "Desktop editor for creating 2D point & click adventure games. Phase 01: project files, scene editor and Phaser runtime.",
+    "longDescription": "Desktop editor for creating 2D point & click adventure games. Phase 02: layered scene editor with backgrounds, hotspots and walkable areas, plus the Phaser runtime.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
