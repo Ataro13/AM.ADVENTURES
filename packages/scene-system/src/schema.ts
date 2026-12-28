@@ -1,12 +1,20 @@
 import { z } from 'zod';
+import { createId } from '@am-adventure/core';
 
 /**
- * Scene document schemas (Phase 01).
+ * Scene document schemas (Phase 02 extends Phase 01; project format v2).
  *
  * Coordinate convention (used by editor and renderer alike):
  * - Scene origin is the top-left corner, X grows right, Y grows down.
  * - An entity's `position` is the CENTER of the entity inside the scene.
- * - `size` is the full width/height of the entity box.
+ * - `size` is the full width/height of the entity box; `rotation` is
+ *   clockwise degrees around the center.
+ * - Layers form a fixed canonical stack (see LAYER_KINDS): array order is
+ *   render order, index 0 is the back. Layers can be renamed, hidden,
+ *   locked, grouped and reordered, but the seven canonical kinds always
+ *   exist exactly once.
+ * - Background images are embedded as data URLs (`data:image/...`) so a
+ *   project stays a single self-contained `project.json` file.
  */
 
 export const IdSchema = z
@@ -29,11 +37,100 @@ export const SizeSchema = z.object({
   height: z.number().positive().max(10_000),
 });
 
-/**
- * Entity kinds available in Phase 01. Gameplay kinds (hotspot, character,
- * item, ...) arrive in later phases; Phase 01 only needs placeholder boxes
- * so scene layout can be edited and rendered by Phaser.
- */
+/* ------------------------------------------------------------------ layers */
+
+export const LayerKindSchema = z.enum([
+  'background',
+  'far-background',
+  'midground',
+  'objects',
+  'characters',
+  'foreground',
+  'effects',
+]);
+export type LayerKind = z.infer<typeof LayerKindSchema>;
+
+export const LAYER_KINDS: readonly LayerKind[] = [
+  'background',
+  'far-background',
+  'midground',
+  'objects',
+  'characters',
+  'foreground',
+  'effects',
+];
+
+const LAYER_DEFAULT_NAMES: Record<LayerKind, string> = {
+  background: 'Background',
+  'far-background': 'Far Background',
+  midground: 'Midground',
+  objects: 'Objects',
+  characters: 'Characters',
+  foreground: 'Foreground',
+  effects: 'Effects',
+};
+
+export const SceneLayerSchema = z.object({
+  id: IdSchema,
+  name: z.string().trim().min(1).max(120),
+  kind: LayerKindSchema,
+  visible: z.boolean().default(true),
+  locked: z.boolean().default(false),
+  /** Optional UI grouping label (layers panel groups rows by this value). */
+  group: z.string().trim().max(60).optional(),
+});
+export type SceneLayer = z.infer<typeof SceneLayerSchema>;
+
+/** Creates the seven canonical layers in render order (back → front). */
+export function createCanonicalLayers(): SceneLayer[] {
+  return LAYER_KINDS.map((kind) => ({
+    id: createId('layer'),
+    name: LAYER_DEFAULT_NAMES[kind],
+    kind,
+    visible: true,
+    locked: false,
+  }));
+}
+
+/* --------------------------------------------------------------- backgrounds */
+
+export const BackgroundLayerKindSchema = z.enum(['background', 'far-background', 'midground']);
+export type BackgroundLayerKind = z.infer<typeof BackgroundLayerKindSchema>;
+
+export const SceneImageSchema = z.object({
+  name: z.string().min(1).max(255),
+  /** Embedded `data:image/png;base64,...` (also jpg/webp) payload. */
+  dataUrl: z
+    .string()
+    .startsWith('data:image/')
+    .max(12_000_000, 'embedded image is too large for a single project file'),
+  width: z.number().int().positive().max(20_000),
+  height: z.number().int().positive().max(20_000),
+});
+export type SceneImage = z.infer<typeof SceneImageSchema>;
+
+export const SceneBackgroundSchema = z.object({
+  id: IdSchema,
+  name: z.string().trim().min(1).max(120),
+  layerKind: BackgroundLayerKindSchema,
+  visible: z.boolean().default(true),
+  opacity: z.number().min(0).max(1).default(1),
+  /** Uniform scale applied to the image's natural size (1 = natural). */
+  scale: z.number().positive().max(10).default(1),
+  /** Offset of the image center from the scene center, in scene pixels. */
+  offset: Vec2Schema.default({ x: 0, y: 0 }),
+  /**
+   * Parallax factor 0..2. The editor preview shifts the layer by
+   * `previewPan * factor`; gameplay camera scrolling arrives with the
+   * character/navigation phase, the factor persists in the file.
+   */
+  parallaxFactor: z.number().min(0).max(2).default(0),
+  image: SceneImageSchema.nullable().default(null),
+});
+export type SceneBackground = z.infer<typeof SceneBackgroundSchema>;
+
+/* ----------------------------------------------------------------- entities */
+
 export const EntityKindSchema = z.enum(['rectangle', 'circle', 'label', 'spawn']);
 
 export const SceneEntitySchema = z.object({
@@ -43,23 +140,185 @@ export const SceneEntitySchema = z.object({
   /** Center point of the entity inside the scene (scene coordinates). */
   position: Vec2Schema,
   size: SizeSchema,
+  /** Clockwise rotation in degrees around the entity center. */
+  rotation: z.number().finite().min(-720).max(720).default(0),
   color: HexColorSchema,
   visible: z.boolean().default(true),
   opacity: z.number().min(0).max(1).default(1),
+  /** Layer this entity belongs to (must reference `Scene.layers`). */
+  layerId: IdSchema,
   /** Optional display text, mainly for `label` and `spawn` entities. */
   label: z.string().max(500).optional(),
 });
 
-export const SceneSchema = z.object({
+/* ----------------------------------------------------------------- hotspots */
+
+const HotspotBase = {
   id: IdSchema,
   name: z.string().trim().min(1).max(120),
-  width: z.number().int().min(64).max(7680),
-  height: z.number().int().min(64).max(7680),
-  backgroundColor: HexColorSchema,
-  /** Where the player character spawns when the scene starts. */
-  spawnPoint: Vec2Schema,
-  entities: z.array(SceneEntitySchema).default([]),
+  priority: z.number().int().min(-1000).max(1000).default(0),
+  visibleInEditor: z.boolean().default(true),
+  linkedEntityId: IdSchema.nullable().default(null),
+};
+
+export const RectangleHotspotSchema = z.object({
+  ...HotspotBase,
+  shape: z.literal('rectangle'),
+  position: Vec2Schema,
+  size: SizeSchema,
 });
+
+export const CircleHotspotSchema = z.object({
+  ...HotspotBase,
+  shape: z.literal('circle'),
+  center: Vec2Schema,
+  radius: z.number().positive().max(10_000),
+});
+
+export const PolygonHotspotSchema = z.object({
+  ...HotspotBase,
+  shape: z.literal('polygon'),
+  points: z.array(Vec2Schema).min(3).max(200),
+});
+
+export const SceneHotspotSchema = z.discriminatedUnion('shape', [
+  RectangleHotspotSchema,
+  CircleHotspotSchema,
+  PolygonHotspotSchema,
+]);
+export type SceneHotspot = z.infer<typeof SceneHotspotSchema>;
+export type RectangleHotspot = z.infer<typeof RectangleHotspotSchema>;
+export type CircleHotspot = z.infer<typeof CircleHotspotSchema>;
+export type PolygonHotspot = z.infer<typeof PolygonHotspotSchema>;
+
+/* ------------------------------------------------------------- walkable areas */
+
+export const WalkObstacleSchema = z.object({
+  id: IdSchema,
+  name: z.string().trim().min(1).max(120),
+  points: z.array(Vec2Schema).min(3).max(200),
+});
+export type WalkObstacle = z.infer<typeof WalkObstacleSchema>;
+
+export const WalkAreaSchema = z.object({
+  id: IdSchema,
+  name: z.string().trim().min(1).max(120),
+  points: z.array(Vec2Schema).min(3).max(200),
+  obstacles: z.array(WalkObstacleSchema).default([]),
+  entryPoint: Vec2Schema.nullable().default(null),
+  exitPoint: Vec2Schema.nullable().default(null),
+  visible: z.boolean().default(true),
+});
+export type WalkArea = z.infer<typeof WalkAreaSchema>;
+
+/* --------------------------------------------------------------------- scene */
+
+export const SceneSchema = z
+  .object({
+    id: IdSchema,
+    name: z.string().trim().min(1).max(120),
+    width: z.number().int().min(64).max(7680),
+    height: z.number().int().min(64).max(7680),
+    backgroundColor: HexColorSchema,
+    /** Where the player character spawns when the scene starts. */
+    spawnPoint: Vec2Schema,
+    /** Canonical layer stack; array order = render order (0 = back). */
+    layers: z
+      .array(SceneLayerSchema)
+      .min(1)
+      .default(() => createCanonicalLayers()),
+    /** Background image layers (drawn on background/far/midground kinds). */
+    backgrounds: z.array(SceneBackgroundSchema).default([]),
+    entities: z.array(SceneEntitySchema).default([]),
+    hotspots: z.array(SceneHotspotSchema).default([]),
+    walkAreas: z.array(WalkAreaSchema).default([]),
+  })
+  .superRefine((scene, ctx) => {
+    const layerIds = new Set<string>();
+    const layerKinds = new Set<LayerKind>();
+    for (const layer of scene.layers) {
+      if (layerIds.has(layer.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `duplicate layer id "${layer.id}"`,
+          path: ['layers'],
+        });
+      }
+      layerIds.add(layer.id);
+      layerKinds.add(layer.kind);
+    }
+    for (const kind of LAYER_KINDS) {
+      if (!layerKinds.has(kind)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `scene is missing the canonical "${kind}" layer`,
+          path: ['layers'],
+        });
+      }
+    }
+
+    const entityIds = new Set<string>();
+    for (const entity of scene.entities) {
+      if (entityIds.has(entity.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `duplicate entity id "${entity.id}"`,
+          path: ['entities'],
+        });
+      }
+      entityIds.add(entity.id);
+      if (!layerIds.has(entity.layerId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `entity "${entity.name}" references missing layer "${entity.layerId}"`,
+          path: ['entities'],
+        });
+      }
+    }
+
+    const hotspotIds = new Set<string>();
+    for (const hotspot of scene.hotspots) {
+      if (hotspotIds.has(hotspot.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `duplicate hotspot id "${hotspot.id}"`,
+          path: ['hotspots'],
+        });
+      }
+      hotspotIds.add(hotspot.id);
+      if (hotspot.linkedEntityId !== null && !entityIds.has(hotspot.linkedEntityId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `hotspot "${hotspot.name}" links to missing entity "${hotspot.linkedEntityId}"`,
+          path: ['hotspots'],
+        });
+      }
+    }
+
+    const backgroundIds = new Set<string>();
+    for (const background of scene.backgrounds) {
+      if (backgroundIds.has(background.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `duplicate background id "${background.id}"`,
+          path: ['backgrounds'],
+        });
+      }
+      backgroundIds.add(background.id);
+    }
+
+    const walkIds = new Set<string>();
+    for (const area of scene.walkAreas) {
+      if (walkIds.has(area.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `duplicate walk area id "${area.id}"`,
+          path: ['walkAreas'],
+        });
+      }
+      walkIds.add(area.id);
+    }
+  });
 
 export type Vec2 = z.infer<typeof Vec2Schema>;
 export type Size = z.infer<typeof SizeSchema>;

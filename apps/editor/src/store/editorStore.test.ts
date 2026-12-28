@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryLogger } from '@am-adventure/core';
-import { MemoryProjectStorage, MemoryRecentProjectsStore } from '@am-adventure/project-system';
-import { createEditorStore, getActiveScene } from './editorStore.js';
+import {
+  MemoryProjectStorage,
+  MemoryRecentProjectsStore,
+  serializeProject,
+} from '@am-adventure/project-system';
+import {
+  createCircleHotspot,
+  createRectangleHotspot,
+  createWalkArea,
+  createWalkObstacle,
+  getLayerByKind,
+} from '@am-adventure/scene-system';
+import { createEditorStore, getActiveScene, getSelectionKind } from './editorStore.js';
 
 function makeStore() {
   const storage = new MemoryProjectStorage();
@@ -31,7 +42,6 @@ describe('editor store — project lifecycle', () => {
 
     // Simulate an app restart: a fresh store over the same storage.
     const second = makeStore();
-    void storage;
     const restarted = createEditorStore({
       storage,
       recents: second.recents,
@@ -60,19 +70,292 @@ describe('editor store — project lifecycle', () => {
   it('adds, updates, selects and deletes entities', async () => {
     const { store } = makeStore();
     await store.getState().newProject('Entities', {});
-    store.getState().addEntity('circle');
+    const demoCount = getActiveScene(store.getState().project!).entities.length;
 
+    store.getState().addEntity('circle');
     const state = store.getState();
     const scene = getActiveScene(state.project!);
     const added = scene.entities[scene.entities.length - 1]!;
     expect(added.kind).toBe('circle');
-    expect(state.selectedEntityId).toBe(added.id);
+    expect(scene.entities).toHaveLength(demoCount + 1);
+    expect(state.selectedEntityIds).toContain(added.id);
 
     store.getState().updateEntity(added.id, { name: 'Ball' });
     store.getState().deleteEntity(added.id);
     const after = getActiveScene(store.getState().project!);
     expect(after.entities.some((e) => e.id === added.id)).toBe(false);
-    expect(store.getState().selectedEntityId).toBeNull();
+    expect(store.getState().selectedEntityIds).toEqual([]);
+  });
+
+  it('duplicates selected entities with fresh ids', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Dup', {});
+    const before = getActiveScene(store.getState().project!).entities.length;
+
+    store.getState().addEntity('rectangle');
+    const addedId = store.getState().selectedEntityIds[0]!;
+    store.getState().duplicateEntities([addedId]);
+
+    const scene = getActiveScene(store.getState().project!);
+    expect(scene.entities).toHaveLength(before + 2);
+    const ids = new Set(scene.entities.map((e) => e.id));
+    expect(ids.size).toBe(scene.entities.length);
+    expect(store.getState().selectedEntityIds).toHaveLength(1);
+    expect(store.getState().selectedEntityIds[0]).not.toBe(addedId);
+  });
+
+  it('deleting an entity clears hotspot links to it', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Links', {});
+    const scene = getActiveScene(store.getState().project!);
+    const linked = scene.hotspots.find((h) => h.linkedEntityId !== null)!;
+    const targetId = linked.linkedEntityId!;
+
+    store.getState().deleteEntity(targetId);
+    const after = getActiveScene(store.getState().project!);
+    const hotspot = after.hotspots.find((h) => h.id === linked.id)!;
+    expect(hotspot.linkedEntityId).toBeNull();
+  });
+});
+
+describe('editor store — Phase 02 scenes, layers, backgrounds', () => {
+  it('duplicates a scene with remapped ids and activates the copy', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Dup Scene', {});
+    const source = getActiveScene(store.getState().project!);
+
+    store.getState().duplicateScene(source.id);
+    const project = store.getState().project!;
+    expect(project.scenes).toHaveLength(2);
+    const copy = getActiveScene(project);
+    expect(copy.id).not.toBe(source.id);
+    expect(copy.name).toContain('Copy');
+    expect(copy.entities).toHaveLength(source.entities.length);
+    expect(copy.entities.every((e) => !source.entities.some((s) => s.id === e.id))).toBe(true);
+    // hotspot links point at the copied entities
+    for (const h of copy.hotspots) {
+      if (h.linkedEntityId !== null) {
+        expect(copy.entities.some((e) => e.id === h.linkedEntityId)).toBe(true);
+      }
+    }
+    // entity layerIds point at the copied layers
+    const copyLayerIds = new Set(copy.layers.map((l) => l.id));
+    expect(copy.entities.every((e) => copyLayerIds.has(e.layerId))).toBe(true);
+  });
+
+  it('locked layers block entity edits and additions', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Locks', {});
+    const scene = getActiveScene(store.getState().project!);
+    const objectsLayer = getLayerByKind(scene, 'objects');
+    const target = scene.entities.find((e) => e.layerId === objectsLayer.id)!;
+
+    store.getState().updateLayer(objectsLayer.id, { locked: true });
+    store.getState().updateEntity(target.id, { name: 'Should Not Stick' });
+    const locked = getActiveScene(store.getState().project!);
+    expect(locked.entities.find((e) => e.id === target.id)?.name).toBe(target.name);
+
+    const countBefore = locked.entities.length;
+    store.getState().addEntity('rectangle'); // defaults to the locked Objects layer
+    expect(getActiveScene(store.getState().project!).entities).toHaveLength(countBefore);
+
+    store.getState().updateLayer(objectsLayer.id, { locked: false });
+    store.getState().updateEntity(target.id, { name: 'Now It Sticks' });
+    expect(
+      getActiveScene(store.getState().project!).entities.find((e) => e.id === target.id)?.name,
+    ).toBe('Now It Sticks');
+  });
+
+  it('moves layers in display order and renames them', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Layer Order', {});
+    const scene = getActiveScene(store.getState().project!);
+    const backgroundLayer = getLayerByKind(scene, 'background');
+    expect(scene.layers[0]!.id).toBe(backgroundLayer.id);
+
+    store.getState().moveLayer(backgroundLayer.id, 'up');
+    const moved = getActiveScene(store.getState().project!);
+    expect(moved.layers[1]!.id).toBe(backgroundLayer.id);
+
+    store.getState().updateLayer(backgroundLayer.id, { name: 'Backdrop' });
+    const after = getActiveScene(store.getState().project!);
+    expect(after.layers.find((l) => l.id === backgroundLayer.id)?.name).toBe('Backdrop');
+  });
+
+  it('backgrounds: add, import image, transform and persist through serialize/parse', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Backgrounds', {});
+    const scene = getActiveScene(store.getState().project!);
+    const demo = scene.backgrounds[0]!;
+    expect(demo.image?.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
+
+    store.getState().addBackground('far-background');
+    const after = getActiveScene(store.getState().project!);
+    expect(after.backgrounds).toHaveLength(2);
+    const added = after.backgrounds[1]!;
+    expect(store.getState().selectedBackgroundId).toBe(added.id);
+
+    store.getState().setBackgroundImage(added.id, {
+      name: 'hills.jpg',
+      dataUrl: 'data:image/jpeg;base64,/9j/AAAA',
+      width: 800,
+      height: 450,
+    });
+    store.getState().updateBackground(added.id, {
+      scale: 1.25,
+      offset: { x: 40, y: -12 },
+      parallaxFactor: 0.35,
+      opacity: 0.8,
+    });
+
+    const serialized = serializeProject(store.getState().project!);
+    expect(serialized.ok).toBe(true);
+    if (!serialized.ok) return;
+    const { store: other } = makeStore();
+    expect(other.getState().openProjectFromText(serialized.value)).toBe(true);
+    await flush();
+    const restored = getActiveScene(other.getState().project!);
+    const restoredBg = restored.backgrounds.find((b) => b.id === added.id)!;
+    expect(restoredBg.image?.name).toBe('hills.jpg');
+    expect(restoredBg.scale).toBe(1.25);
+    expect(restoredBg.offset).toEqual({ x: 40, y: -12 });
+    expect(restoredBg.parallaxFactor).toBeCloseTo(0.35);
+    expect(restoredBg.opacity).toBeCloseTo(0.8);
+  });
+});
+
+describe('editor store — Phase 02 hotspots and walkable areas', () => {
+  it('adds, updates, duplicates and deletes hotspots', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Hotspots', {});
+    const scene = getActiveScene(store.getState().project!);
+    const hero = scene.entities.find((e) => e.name === 'Hero')!;
+
+    const rect = createRectangleHotspot(
+      { x: 300, y: 200 },
+      { width: 90, height: 50 },
+      {
+        name: 'Chest',
+        priority: 7,
+        linkedEntityId: hero.id,
+      },
+    );
+    store.getState().addHotspot(rect);
+    expect(store.getState().selectedHotspotId).toBe(rect.id);
+
+    store.getState().updateHotspot(rect.id, { priority: 9 });
+    let after = getActiveScene(store.getState().project!);
+    const stored = after.hotspots.find((h) => h.id === rect.id)!;
+    expect(stored.priority).toBe(9);
+
+    store.getState().duplicateHotspot(rect.id);
+    after = getActiveScene(store.getState().project!);
+    expect(after.hotspots).toHaveLength(scene.hotspots.length + 2);
+    expect(store.getState().selectedHotspotId).not.toBe(rect.id);
+
+    const copyId = store.getState().selectedHotspotId!;
+    store.getState().deleteHotspot(copyId);
+    after = getActiveScene(store.getState().project!);
+    expect(after.hotspots.some((h) => h.id === copyId)).toBe(false);
+    expect(store.getState().selectedHotspotId).toBeNull();
+  });
+
+  it('adds walkable areas, obstacles and entry/exit points', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Walk', {});
+    const scene = getActiveScene(store.getState().project!);
+    const demoArea = scene.walkAreas[0]!;
+    expect(demoArea.entryPoint).not.toBeNull();
+    expect(demoArea.exitPoint).not.toBeNull();
+    expect(demoArea.obstacles).toHaveLength(1);
+
+    const area = createWalkArea(
+      [
+        { x: 50, y: 500 },
+        { x: 700, y: 500 },
+        { x: 700, y: 650 },
+        { x: 50, y: 650 },
+      ],
+      'Second Floor',
+    );
+    store.getState().addWalkArea(area);
+    expect(store.getState().selectedWalkAreaId).toBe(area.id);
+
+    const obstacle = createWalkObstacle(
+      [
+        { x: 100, y: 540 },
+        { x: 200, y: 540 },
+        { x: 200, y: 600 },
+        { x: 100, y: 600 },
+      ],
+      'Crate',
+    );
+    store.getState().addWalkObstacle(area.id, obstacle);
+    expect(store.getState().selectedWalkObstacleId).toBe(obstacle.id);
+
+    store.getState().setWalkPoint(area.id, 'entryPoint', { x: 80, y: 620 });
+    store.getState().setWalkPoint(area.id, 'exitPoint', { x: 660, y: 620 });
+
+    let after = getActiveScene(store.getState().project!);
+    let stored = after.walkAreas.find((a) => a.id === area.id)!;
+    expect(stored.obstacles).toHaveLength(1);
+    expect(stored.entryPoint).toEqual({ x: 80, y: 620 });
+    expect(stored.exitPoint).toEqual({ x: 660, y: 620 });
+
+    store.getState().updateWalkPolygon(area.id, [
+      { x: 60, y: 510 },
+      { x: 690, y: 510 },
+      { x: 690, y: 640 },
+      { x: 60, y: 640 },
+    ]);
+    after = getActiveScene(store.getState().project!);
+    stored = after.walkAreas.find((a) => a.id === area.id)!;
+    expect(stored.points[0]).toEqual({ x: 60, y: 510 });
+
+    store.getState().removeWalkObstacle(area.id, obstacle.id);
+    store.getState().deleteWalkArea(area.id);
+    after = getActiveScene(store.getState().project!);
+    expect(after.walkAreas.some((a) => a.id === area.id)).toBe(false);
+    expect(store.getState().selectedWalkAreaId).toBeNull();
+  });
+
+  it('selection kind follows the Phase 02 precedence', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Selection', {});
+    const state = () => store.getState();
+
+    state().selectEntity(state().project!.scenes[0]!.entities[0]!.id);
+    expect(getSelectionKind(state())).toBe('entities');
+
+    state().selectHotspot(state().project!.scenes[0]!.hotspots[0]!.id);
+    expect(getSelectionKind(state())).toBe('hotspot');
+
+    state().selectWalkArea(state().project!.scenes[0]!.walkAreas[0]!.id);
+    expect(getSelectionKind(state())).toBe('walk');
+
+    state().selectBackground(state().project!.scenes[0]!.backgrounds[0]!.id);
+    expect(getSelectionKind(state())).toBe('background');
+
+    state().clearSelection();
+    state().selectLayer(state().project!.scenes[0]!.layers[2]!.id);
+    expect(getSelectionKind(state())).toBe('layer');
+
+    state().clearSelection();
+    expect(getSelectionKind(state())).toBe('none');
+  });
+
+  it('circle hotspots round-trip through the store', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Circles', {});
+    store
+      .getState()
+      .addHotspot(createCircleHotspot({ x: 400, y: 300 }, 42, { name: 'Orb', priority: 4 }));
+    const scene = getActiveScene(store.getState().project!);
+    const circle = scene.hotspots.find((h) => h.name === 'Orb')!;
+    expect(circle.shape).toBe('circle');
+    if (circle.shape === 'circle') {
+      expect(circle.radius).toBe(42);
+    }
   });
 });
 
@@ -92,6 +375,20 @@ describe('editor store — undo/redo', () => {
     expect(store.getState().project?.scenes).toHaveLength(before + 1);
   });
 
+  it('undoes a hotspot creation', async () => {
+    const { store } = makeStore();
+    await store.getState().newProject('Undo Hotspot', {});
+    const before = getActiveScene(store.getState().project!).hotspots.length;
+
+    store
+      .getState()
+      .addHotspot(createRectangleHotspot({ x: 100, y: 100 }, { width: 40, height: 40 }));
+    expect(getActiveScene(store.getState().project!).hotspots).toHaveLength(before + 1);
+
+    store.getState().undo();
+    expect(getActiveScene(store.getState().project!).hotspots).toHaveLength(before);
+  });
+
   it('is a safe no-op when history is empty', async () => {
     const { store } = makeStore();
     await store.getState().newProject('Empty History', {});
@@ -105,7 +402,6 @@ describe('editor store — open from text', () => {
   it('accepts a serialized project and rejects garbage', async () => {
     const { store } = makeStore();
     await store.getState().newProject('Source', {});
-    const { serializeProject } = await import('@am-adventure/project-system');
     const text = serializeProject(store.getState().project!);
     expect(text.ok).toBe(true);
     if (!text.ok) return;
@@ -115,5 +411,35 @@ describe('editor store — open from text', () => {
     expect(other.getState().openProjectFromText(text.value)).toBe(true);
     await flush();
     expect(other.getState().project?.name).toBe('Source');
+  });
+
+  it('migrates a v1 project file opened from text', async () => {
+    const { store } = makeStore();
+    const v1Text = JSON.stringify({
+      id: 'project_v1',
+      name: 'Legacy',
+      formatVersion: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      settings: { windowWidth: 1280, windowHeight: 720, defaultBackgroundColor: '#111114' },
+      activeSceneId: 'scene_v1',
+      scenes: [
+        {
+          id: 'scene_v1',
+          name: 'Legacy Room',
+          width: 1280,
+          height: 720,
+          backgroundColor: '#222222',
+          spawnPoint: { x: 640, y: 480 },
+          entities: [],
+        },
+      ],
+    });
+    expect(store.getState().openProjectFromText(v1Text)).toBe(true);
+    await flush();
+    const scene = getActiveScene(store.getState().project!);
+    expect(store.getState().project?.formatVersion).toBe(2);
+    expect(scene.layers).toHaveLength(7);
+    expect(scene.backgrounds).toHaveLength(1);
   });
 });

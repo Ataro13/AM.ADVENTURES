@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { EventBus, MemoryLogger } from '@am-adventure/core';
+import { EventBus, MemoryLogger, createId } from '@am-adventure/core';
 import type { CoreEvents, LogEntry } from '@am-adventure/core';
 import {
   createDefaultProjectStorage,
@@ -19,10 +19,24 @@ import type {
 import {
   clampEntityPosition,
   clampSceneEntities,
+  createBackgroundLayer,
   createEntity,
   createScene,
 } from '@am-adventure/scene-system';
-import type { EntityKind, Scene, SceneEntity, Vec2 } from '@am-adventure/scene-system';
+import type {
+  BackgroundLayerKind,
+  EntityKind,
+  LayerKind,
+  Scene,
+  SceneBackground,
+  SceneEntity,
+  SceneHotspot,
+  SceneImage,
+  SceneLayer,
+  Vec2,
+  WalkArea,
+  WalkObstacle,
+} from '@am-adventure/scene-system';
 import type { RuntimeState } from '@am-adventure/renderer';
 
 export interface EditorDeps {
@@ -31,12 +45,23 @@ export interface EditorDeps {
   logger: MemoryLogger;
 }
 
+/** Which inspector surface is active, in precedence order. */
+export type SelectionKind = 'hotspot' | 'walk' | 'background' | 'layer' | 'entities' | 'none';
+
 export interface EditorState {
   /** Currently open project, or null while the Project Manager is shown. */
   project: Project | null;
   loaded: boolean;
   recentProjects: RecentProject[];
-  selectedEntityId: string | null;
+  /** Multi-selection of entities in the active scene. */
+  selectedEntityIds: string[];
+  selectedHotspotId: string | null;
+  selectedWalkAreaId: string | null;
+  selectedWalkObstacleId: string | null;
+  selectedBackgroundId: string | null;
+  selectedLayerId: string | null;
+  /** Editor preference (not persisted in the project): snap edits to grid. */
+  snapToGrid: boolean;
   runtimeState: RuntimeState;
   consoleEntries: LogEntry[];
   /** Undo history: serialized project snapshots, newest last. */
@@ -55,14 +80,58 @@ export interface EditorState {
   saveProject(): Promise<void>;
   removeRecent(id: string): Promise<void>;
 
+  /* scenes */
   addScene(name?: string): void;
+  duplicateScene(sceneId: string): void;
   deleteScene(sceneId: string): void;
   selectScene(sceneId: string): void;
   updateActiveScene(patch: Partial<Scene>): void;
-  addEntity(kind: EntityKind): void;
+
+  /* entities */
+  addEntity(kind: EntityKind, layerKind?: LayerKind): void;
   updateEntity(entityId: string, patch: Partial<SceneEntity>, history?: boolean): void;
+  moveEntities(positions: Record<string, Vec2>): void;
   deleteEntity(entityId: string): void;
+  deleteEntities(ids: string[]): void;
+  duplicateEntities(ids?: string[]): void;
+  setEntitiesLayer(ids: string[], layerId: string): void;
+
+  /* layers */
+  updateLayer(layerId: string, patch: Partial<SceneLayer>): void;
+  moveLayer(layerId: string, direction: 'up' | 'down'): void;
+
+  /* backgrounds */
+  addBackground(layerKind?: BackgroundLayerKind): void;
+  updateBackground(backgroundId: string, patch: Partial<SceneBackground>): void;
+  removeBackground(backgroundId: string): void;
+  setBackgroundImage(backgroundId: string, image: SceneImage | null): void;
+
+  /* hotspots */
+  addHotspot(hotspot: SceneHotspot): void;
+  updateHotspot(hotspotId: string, patch: Partial<SceneHotspot>): void;
+  deleteHotspot(hotspotId: string): void;
+  duplicateHotspot(hotspotId: string): void;
+
+  /* walkable areas */
+  addWalkArea(area: WalkArea): void;
+  updateWalkArea(areaId: string, patch: Partial<WalkArea>): void;
+  updateWalkPolygon(areaId: string, points: Vec2[]): void;
+  addWalkObstacle(areaId: string, obstacle: WalkObstacle): void;
+  updateWalkObstacle(areaId: string, obstacleId: string, points: Vec2[]): void;
+  removeWalkObstacle(areaId: string, obstacleId: string): void;
+  setWalkPoint(areaId: string, which: 'entryPoint' | 'exitPoint', point: Vec2 | null): void;
+  deleteWalkArea(areaId: string): void;
+
+  /* selection */
+  selectEntities(ids: string[]): void;
   selectEntity(entityId: string | null): void;
+  toggleEntitySelection(entityId: string): void;
+  selectHotspot(hotspotId: string | null): void;
+  selectWalkArea(areaId: string | null, obstacleId?: string | null): void;
+  selectBackground(backgroundId: string | null): void;
+  selectLayer(layerId: string | null): void;
+  clearSelection(): void;
+  setSnapToGrid(enabled: boolean): void;
 
   updateProjectName(name: string): void;
   updateProjectSettings(patch: Partial<ProjectSettings>): void;
@@ -77,10 +146,120 @@ export function getActiveScene(project: Project): Scene {
   return project.scenes.find((scene) => scene.id === project.activeSceneId) ?? project.scenes[0]!;
 }
 
+export function getSelectionKind(state: EditorState): SelectionKind {
+  if (state.selectedHotspotId) return 'hotspot';
+  if (state.selectedWalkAreaId) return 'walk';
+  if (state.selectedBackgroundId) return 'background';
+  if (state.selectedLayerId) return 'layer';
+  if (state.selectedEntityIds.length > 0) return 'entities';
+  return 'none';
+}
+
 const HISTORY_LIMIT = 100;
+const EMPTY_SELECTION = {
+  selectedEntityIds: [] as string[],
+  selectedHotspotId: null,
+  selectedWalkAreaId: null,
+  selectedWalkObstacleId: null,
+  selectedBackgroundId: null,
+  selectedLayerId: null,
+};
 
 export const editorLogger = new MemoryLogger();
 export const editorEvents = new EventBus<CoreEvents>();
+
+function clampPoint(scene: Scene, p: Vec2): Vec2 {
+  return {
+    x: Math.min(scene.width, Math.max(0, p.x)),
+    y: Math.min(scene.height, Math.max(0, p.y)),
+  };
+}
+
+function clampSceneShapes(scene: Scene): Scene {
+  return {
+    ...scene,
+    hotspots: scene.hotspots.map((h) => {
+      if (h.shape === 'rectangle') {
+        return { ...h, position: clampPoint(scene, h.position) };
+      }
+      if (h.shape === 'circle') {
+        return { ...h, center: clampPoint(scene, h.center) };
+      }
+      return { ...h, points: h.points.map((p) => clampPoint(scene, p)) };
+    }),
+    walkAreas: scene.walkAreas.map((area) => ({
+      ...area,
+      points: area.points.map((p) => clampPoint(scene, p)),
+      obstacles: area.obstacles.map((o) => ({
+        ...o,
+        points: o.points.map((p) => clampPoint(scene, p)),
+      })),
+      entryPoint: area.entryPoint ? clampPoint(scene, area.entryPoint) : null,
+      exitPoint: area.exitPoint ? clampPoint(scene, area.exitPoint) : null,
+    })),
+  };
+}
+
+/** Deep-copies a scene with fresh ids everywhere (for scene duplication). */
+function remapSceneIds(scene: Scene): Scene {
+  const layerIdMap = new Map<string, string>();
+  const layers = scene.layers.map((layer) => {
+    const id = createId('layer');
+    layerIdMap.set(layer.id, id);
+    return { ...layer, id };
+  });
+  const entityIdMap = new Map<string, string>();
+  const entities = scene.entities.map((entity) => {
+    const id = createId('entity');
+    entityIdMap.set(entity.id, id);
+    return {
+      ...entity,
+      id,
+      position: { ...entity.position },
+      size: { ...entity.size },
+      layerId: layerIdMap.get(entity.layerId) ?? entity.layerId,
+    };
+  });
+  const hotspots = scene.hotspots.map((h) => {
+    const base = {
+      ...h,
+      id: createId('hotspot'),
+      linkedEntityId: h.linkedEntityId
+        ? (entityIdMap.get(h.linkedEntityId) ?? h.linkedEntityId)
+        : null,
+    };
+    if (h.shape === 'polygon') {
+      return { ...base, points: h.points.map((p) => ({ ...p })) };
+    }
+    return base;
+  });
+  return {
+    ...scene,
+    id: createId('scene'),
+    name: `${scene.name} Copy`.slice(0, 120),
+    layers,
+    backgrounds: scene.backgrounds.map((bg) => ({
+      ...bg,
+      id: createId('background'),
+      offset: { ...bg.offset },
+      image: bg.image ? { ...bg.image } : null,
+    })),
+    entities,
+    hotspots,
+    walkAreas: scene.walkAreas.map((area) => ({
+      ...area,
+      id: createId('walkarea'),
+      points: area.points.map((p) => ({ ...p })),
+      obstacles: area.obstacles.map((o) => ({
+        ...o,
+        id: createId('obstacle'),
+        points: o.points.map((p) => ({ ...p })),
+      })),
+      entryPoint: area.entryPoint ? { ...area.entryPoint } : null,
+      exitPoint: area.exitPoint ? { ...area.exitPoint } : null,
+    })),
+  };
+}
 
 export function createEditorStore(deps: EditorDeps) {
   const { storage, recents, logger } = deps;
@@ -104,7 +283,7 @@ export function createEditorStore(deps: EditorDeps) {
 
   /**
    * Applies a new project document: optionally pushes the previous one to
-   * the undo stack, fixes dangling selection, and autosaves to storage so
+   * the undo stack, prunes dangling selection, and autosaves to storage so
    * the project survives a crash or an unexpected window close.
    */
   function applyProject(
@@ -116,13 +295,38 @@ export function createEditorStore(deps: EditorDeps) {
     const current = get();
     const previous = current.project;
     const active = getActiveScene(next);
-    const selectedStillValid =
-      current.selectedEntityId !== null &&
-      active.entities.some((e) => e.id === current.selectedEntityId);
+    const entityIds = new Set(active.entities.map((e) => e.id));
 
     set({
       project: next,
-      selectedEntityId: selectedStillValid ? current.selectedEntityId : null,
+      selectedEntityIds: current.selectedEntityIds.filter((id) => entityIds.has(id)),
+      selectedHotspotId:
+        current.selectedHotspotId !== null &&
+        active.hotspots.some((h) => h.id === current.selectedHotspotId)
+          ? current.selectedHotspotId
+          : null,
+      selectedWalkAreaId:
+        current.selectedWalkAreaId !== null &&
+        active.walkAreas.some((a) => a.id === current.selectedWalkAreaId)
+          ? current.selectedWalkAreaId
+          : null,
+      selectedWalkObstacleId:
+        current.selectedWalkObstacleId !== null &&
+        active.walkAreas.some((a) =>
+          a.obstacles.some((o) => o.id === current.selectedWalkObstacleId),
+        )
+          ? current.selectedWalkObstacleId
+          : null,
+      selectedBackgroundId:
+        current.selectedBackgroundId !== null &&
+        active.backgrounds.some((b) => b.id === current.selectedBackgroundId)
+          ? current.selectedBackgroundId
+          : null,
+      selectedLayerId:
+        current.selectedLayerId !== null &&
+        active.layers.some((l) => l.id === current.selectedLayerId)
+          ? current.selectedLayerId
+          : null,
       past: options.resetHistory
         ? []
         : options.history && previous
@@ -148,11 +352,27 @@ export function createEditorStore(deps: EditorDeps) {
       applyProject(set, get, nextProject, { history });
     }
 
+    function isLayerLocked(scene: Scene, layerId: string): boolean {
+      return scene.layers.find((l) => l.id === layerId)?.locked ?? false;
+    }
+
+    function warnLocked(layerId: string): void {
+      const project = get().project;
+      if (!project) return;
+      const scene = getActiveScene(project);
+      const layer = scene.layers.find((l) => l.id === layerId);
+      logger.warn(
+        `Layer "${layer?.name ?? layerId}" is locked — unlock it to edit its objects.`,
+        'editor',
+      );
+    }
+
     return {
       project: null,
       loaded: false,
       recentProjects: [],
-      selectedEntityId: null,
+      ...EMPTY_SELECTION,
+      snapToGrid: true,
       runtimeState: 'idle',
       consoleEntries: [],
       past: [],
@@ -190,7 +410,7 @@ export function createEditorStore(deps: EditorDeps) {
       async newProject(name, settings) {
         const project = createProject(name, settings);
         applyProject(set, get, project, { history: false, resetHistory: true });
-        set({ runtimeState: 'stopped' });
+        set({ ...EMPTY_SELECTION, runtimeState: 'stopped' });
         logger.info(`Created project "${project.name}"`, 'editor');
         try {
           const recentProjects = await recents.add({
@@ -206,7 +426,7 @@ export function createEditorStore(deps: EditorDeps) {
 
       async openProject(project) {
         applyProject(set, get, project, { history: false, resetHistory: true });
-        set({ runtimeState: 'stopped' });
+        set({ ...EMPTY_SELECTION, runtimeState: 'stopped' });
         logger.info(`Opened project "${project.name}"`, 'editor');
         editorEvents.emit('project:loaded', { projectId: project.id, projectName: project.name });
         try {
@@ -245,7 +465,13 @@ export function createEditorStore(deps: EditorDeps) {
       },
 
       closeProject() {
-        set({ project: null, selectedEntityId: null, runtimeState: 'idle', past: [], future: [] });
+        set({
+          project: null,
+          ...EMPTY_SELECTION,
+          runtimeState: 'idle',
+          past: [],
+          future: [],
+        });
         logger.info(
           'Project closed. Autosave is kept and will be restored on next launch.',
           'editor',
@@ -282,6 +508,8 @@ export function createEditorStore(deps: EditorDeps) {
         }
       },
 
+      /* -------------------------------------------------------------- scenes */
+
       addScene(name) {
         const project = get().project;
         if (!project) return;
@@ -296,8 +524,23 @@ export function createEditorStore(deps: EditorDeps) {
           activeSceneId: scene.id,
         });
         applyProject(set, get, next, { history: true });
-        set({ selectedEntityId: null });
+        set({ ...EMPTY_SELECTION });
         logger.info(`Added scene "${scene.name}"`, 'editor');
+      },
+
+      duplicateScene(sceneId) {
+        const project = get().project;
+        if (!project) return;
+        const source = project.scenes.find((s) => s.id === sceneId);
+        if (!source) return;
+        const copy = remapSceneIds(source);
+        const index = project.scenes.findIndex((s) => s.id === sceneId);
+        const scenes = [...project.scenes];
+        scenes.splice(index + 1, 0, copy);
+        const next = touchProject({ ...project, scenes, activeSceneId: copy.id });
+        applyProject(set, get, next, { history: true });
+        set({ ...EMPTY_SELECTION });
+        logger.info(`Duplicated scene "${source.name}" → "${copy.name}"`, 'editor');
       },
 
       deleteScene(sceneId) {
@@ -325,7 +568,7 @@ export function createEditorStore(deps: EditorDeps) {
         }
         set({
           project: { ...project, activeSceneId: sceneId },
-          selectedEntityId: null,
+          ...EMPTY_SELECTION,
         });
         autosave({ ...project, activeSceneId: sceneId }, set);
       },
@@ -334,7 +577,7 @@ export function createEditorStore(deps: EditorDeps) {
         withActiveScene((scene) => {
           const merged: Scene = { ...scene, ...patch, id: scene.id };
           const resized = patch.width !== undefined || patch.height !== undefined;
-          const clamped = resized ? clampSceneEntities(merged) : merged;
+          const clamped = resized ? clampSceneShapes(clampSceneEntities(merged)) : merged;
           return {
             ...clamped,
             entities: clamped.entities.map((entity) => ({
@@ -345,17 +588,24 @@ export function createEditorStore(deps: EditorDeps) {
         });
       },
 
-      addEntity(kind) {
+      /* ------------------------------------------------------------ entities */
+
+      addEntity(kind, layerKind) {
         const project = get().project;
         if (!project) return;
         const scene = getActiveScene(project);
         const offset = ((scene.entities.length % 5) - 2) * 36;
         const raw = createEntity(kind, scene, {
+          layerKind,
           position: {
             x: scene.spawnPoint.x + offset,
             y: scene.spawnPoint.y + offset,
           },
         });
+        if (isLayerLocked(scene, raw.layerId)) {
+          warnLocked(raw.layerId);
+          return;
+        }
         const entity: SceneEntity = {
           ...raw,
           position: clampEntityPosition(scene, raw.position, raw.size),
@@ -364,36 +614,452 @@ export function createEditorStore(deps: EditorDeps) {
           ...current,
           entities: [...current.entities, entity],
         }));
-        set({ selectedEntityId: entity.id });
+        set({ ...EMPTY_SELECTION, selectedEntityIds: [entity.id] });
         logger.info(`Added ${kind} entity "${entity.name}"`, 'editor');
       },
 
       updateEntity(entityId, patch, history = true) {
+        const project = get().project;
+        if (!project) return;
+        const scene = getActiveScene(project);
+        const entity = scene.entities.find((e) => e.id === entityId);
+        if (!entity) return;
+        if (isLayerLocked(scene, entity.layerId)) {
+          warnLocked(entity.layerId);
+          return;
+        }
         withActiveScene(
-          (scene) => ({
-            ...scene,
-            entities: scene.entities.map((entity) =>
-              entity.id === entityId ? { ...entity, ...patch, id: entity.id } : entity,
+          (current) => ({
+            ...current,
+            entities: current.entities.map((e) =>
+              e.id === entityId ? { ...e, ...patch, id: e.id } : e,
             ),
           }),
           history,
         );
       },
 
+      moveEntities(positions) {
+        const project = get().project;
+        if (!project) return;
+        withActiveScene((current) => ({
+          ...current,
+          entities: current.entities.map((entity) => {
+            const pos = positions[entity.id];
+            if (!pos || isLayerLocked(current, entity.layerId)) {
+              return entity;
+            }
+            return {
+              ...entity,
+              position: clampEntityPosition(current, pos, entity.size),
+            };
+          }),
+        }));
+      },
+
       deleteEntity(entityId) {
+        get().deleteEntities([entityId]);
+      },
+
+      deleteEntities(ids) {
+        if (ids.length === 0) return;
+        const idSet = new Set(ids);
         withActiveScene((scene) => ({
           ...scene,
-          entities: scene.entities.filter((e) => e.id !== entityId),
+          entities: scene.entities.filter((e) => !idSet.has(e.id)),
+          hotspots: scene.hotspots.map((h) =>
+            h.linkedEntityId !== null && idSet.has(h.linkedEntityId)
+              ? { ...h, linkedEntityId: null }
+              : h,
+          ),
         }));
-        if (get().selectedEntityId === entityId) {
-          set({ selectedEntityId: null });
+        set((state) => ({
+          selectedEntityIds: state.selectedEntityIds.filter((id) => !idSet.has(id)),
+        }));
+        logger.info(
+          ids.length === 1 ? 'Entity deleted' : `${ids.length} entities deleted`,
+          'editor',
+        );
+      },
+
+      duplicateEntities(ids) {
+        const project = get().project;
+        if (!project) return;
+        const scene = getActiveScene(project);
+        const sourceIds = ids ?? get().selectedEntityIds;
+        const idSet = new Set(sourceIds);
+        const copies: SceneEntity[] = [];
+        for (const entity of scene.entities) {
+          if (!idSet.has(entity.id) || isLayerLocked(scene, entity.layerId)) {
+            continue;
+          }
+          const copy: SceneEntity = {
+            ...entity,
+            id: createId('entity'),
+            name: `${entity.name} Copy`.slice(0, 120),
+            position: clampEntityPosition(
+              scene,
+              { x: entity.position.x + 28, y: entity.position.y + 28 },
+              entity.size,
+            ),
+            size: { ...entity.size },
+          };
+          copies.push(copy);
         }
-        logger.info('Entity deleted', 'editor');
+        if (copies.length === 0) {
+          logger.warn('Nothing to duplicate (selection is empty or on locked layers)', 'editor');
+          return;
+        }
+        withActiveScene((current) => ({
+          ...current,
+          entities: [...current.entities, ...copies],
+        }));
+        set({
+          ...EMPTY_SELECTION,
+          selectedEntityIds: copies.map((c) => c.id),
+        });
+        logger.info(
+          copies.length === 1
+            ? `Duplicated entity "${copies[0]!.name}"`
+            : `Duplicated ${copies.length} entities`,
+          'editor',
+        );
+      },
+
+      setEntitiesLayer(ids, layerId) {
+        const project = get().project;
+        if (!project) return;
+        const scene = getActiveScene(project);
+        if (isLayerLocked(scene, layerId)) {
+          warnLocked(layerId);
+          return;
+        }
+        const idSet = new Set(ids);
+        withActiveScene((current) => ({
+          ...current,
+          entities: current.entities.map((entity) =>
+            idSet.has(entity.id) && !isLayerLocked(current, entity.layerId)
+              ? { ...entity, layerId }
+              : entity,
+          ),
+        }));
+      },
+
+      /* --------------------------------------------------------------- layers */
+
+      updateLayer(layerId, patch) {
+        withActiveScene((scene) => ({
+          ...scene,
+          layers: scene.layers.map((layer) =>
+            layer.id === layerId ? { ...layer, ...patch, id: layer.id, kind: layer.kind } : layer,
+          ),
+        }));
+      },
+
+      moveLayer(layerId, direction) {
+        const project = get().project;
+        if (!project) return;
+        const scene = getActiveScene(project);
+        const index = scene.layers.findIndex((l) => l.id === layerId);
+        if (index === -1) return;
+        const target = direction === 'up' ? index + 1 : index - 1;
+        if (target < 0 || target >= scene.layers.length) return;
+        withActiveScene((current) => {
+          const layers = [...current.layers];
+          const [moved] = layers.splice(index, 1);
+          layers.splice(target, 0, moved!);
+          return { ...current, layers };
+        });
+        const layer = scene.layers.find((l) => l.id === layerId);
+        logger.info(
+          `Layer "${layer?.name ?? layerId}" moved ${direction === 'up' ? 'up (front)' : 'down (back)'}`,
+          'editor',
+        );
+      },
+
+      /* ----------------------------------------------------------- backgrounds */
+
+      addBackground(layerKind = 'background') {
+        const background = createBackgroundLayer(layerKind);
+        withActiveScene((scene) => ({
+          ...scene,
+          backgrounds: [...scene.backgrounds, background],
+        }));
+        set({
+          ...EMPTY_SELECTION,
+          selectedBackgroundId: background.id,
+        });
+        logger.info(`Added background layer "${background.name}"`, 'editor');
+      },
+
+      updateBackground(backgroundId, patch) {
+        withActiveScene((scene) => ({
+          ...scene,
+          backgrounds: scene.backgrounds.map((bg) =>
+            bg.id === backgroundId ? { ...bg, ...patch, id: bg.id } : bg,
+          ),
+        }));
+      },
+
+      removeBackground(backgroundId) {
+        withActiveScene((scene) => ({
+          ...scene,
+          backgrounds: scene.backgrounds.filter((bg) => bg.id !== backgroundId),
+        }));
+        if (get().selectedBackgroundId === backgroundId) {
+          set({ selectedBackgroundId: null });
+        }
+        logger.info('Background layer removed', 'editor');
+      },
+
+      setBackgroundImage(backgroundId, image) {
+        get().updateBackground(backgroundId, { image });
+        logger.info(
+          image
+            ? `Background image "${image.name}" set (${image.width}×${image.height})`
+            : 'Background image cleared',
+          'editor',
+        );
+      },
+
+      /* -------------------------------------------------------------- hotspots */
+
+      addHotspot(hotspot) {
+        withActiveScene((scene) => ({
+          ...scene,
+          hotspots: [...scene.hotspots, hotspot],
+        }));
+        set({ ...EMPTY_SELECTION, selectedHotspotId: hotspot.id });
+        logger.info(`Added ${hotspot.shape} hotspot "${hotspot.name}"`, 'editor');
+      },
+
+      updateHotspot(hotspotId, patch) {
+        withActiveScene((scene) => ({
+          ...scene,
+          hotspots: scene.hotspots.map((h) =>
+            h.id === hotspotId ? ({ ...h, ...patch, id: h.id, shape: h.shape } as SceneHotspot) : h,
+          ),
+        }));
+      },
+
+      deleteHotspot(hotspotId) {
+        withActiveScene((scene) => ({
+          ...scene,
+          hotspots: scene.hotspots.filter((h) => h.id !== hotspotId),
+        }));
+        if (get().selectedHotspotId === hotspotId) {
+          set({ selectedHotspotId: null });
+        }
+        logger.info('Hotspot deleted', 'editor');
+      },
+
+      duplicateHotspot(hotspotId) {
+        const project = get().project;
+        if (!project) return;
+        const scene = getActiveScene(project);
+        const source = scene.hotspots.find((h) => h.id === hotspotId);
+        if (!source) return;
+        const offset = 16;
+        let copy: SceneHotspot;
+        if (source.shape === 'rectangle') {
+          copy = {
+            ...source,
+            id: createId('hotspot'),
+            name: `${source.name} Copy`.slice(0, 120),
+            position: {
+              x: source.position.x + offset,
+              y: source.position.y + offset,
+            },
+          };
+        } else if (source.shape === 'circle') {
+          copy = {
+            ...source,
+            id: createId('hotspot'),
+            name: `${source.name} Copy`.slice(0, 120),
+            center: { x: source.center.x + offset, y: source.center.y + offset },
+          };
+        } else {
+          copy = {
+            ...source,
+            id: createId('hotspot'),
+            name: `${source.name} Copy`.slice(0, 120),
+            points: source.points.map((p) => ({ x: p.x + offset, y: p.y + offset })),
+          };
+        }
+        withActiveScene((current) => ({
+          ...current,
+          hotspots: [...current.hotspots, copy],
+        }));
+        set({ ...EMPTY_SELECTION, selectedHotspotId: copy.id });
+        logger.info(`Duplicated hotspot "${copy.name}"`, 'editor');
+      },
+
+      /* --------------------------------------------------------- walkable areas */
+
+      addWalkArea(area) {
+        withActiveScene((scene) => ({
+          ...scene,
+          walkAreas: [...scene.walkAreas, area],
+        }));
+        set({
+          ...EMPTY_SELECTION,
+          selectedWalkAreaId: area.id,
+          selectedWalkObstacleId: null,
+        });
+        logger.info(`Added walkable area "${area.name}" (${area.points.length} points)`, 'editor');
+      },
+
+      updateWalkArea(areaId, patch) {
+        withActiveScene((scene) => ({
+          ...scene,
+          walkAreas: scene.walkAreas.map((area) =>
+            area.id === areaId ? { ...area, ...patch, id: area.id } : area,
+          ),
+        }));
+      },
+
+      updateWalkPolygon(areaId, points) {
+        get().updateWalkArea(areaId, { points });
+      },
+
+      addWalkObstacle(areaId, obstacle) {
+        withActiveScene((scene) => ({
+          ...scene,
+          walkAreas: scene.walkAreas.map((area) =>
+            area.id === areaId ? { ...area, obstacles: [...area.obstacles, obstacle] } : area,
+          ),
+        }));
+        set({ selectedWalkAreaId: areaId, selectedWalkObstacleId: obstacle.id });
+        logger.info(`Added obstacle "${obstacle.name}"`, 'editor');
+      },
+
+      updateWalkObstacle(areaId, obstacleId, points) {
+        withActiveScene((scene) => ({
+          ...scene,
+          walkAreas: scene.walkAreas.map((area) =>
+            area.id === areaId
+              ? {
+                  ...area,
+                  obstacles: area.obstacles.map((o) =>
+                    o.id === obstacleId ? { ...o, points } : o,
+                  ),
+                }
+              : area,
+          ),
+        }));
+      },
+
+      removeWalkObstacle(areaId, obstacleId) {
+        withActiveScene((scene) => ({
+          ...scene,
+          walkAreas: scene.walkAreas.map((area) =>
+            area.id === areaId
+              ? { ...area, obstacles: area.obstacles.filter((o) => o.id !== obstacleId) }
+              : area,
+          ),
+        }));
+        if (get().selectedWalkObstacleId === obstacleId) {
+          set({ selectedWalkObstacleId: null });
+        }
+        logger.info('Obstacle removed', 'editor');
+      },
+
+      setWalkPoint(areaId, which, point) {
+        get().updateWalkArea(areaId, { [which]: point } as Partial<WalkArea>);
+        logger.info(
+          point
+            ? `${which === 'entryPoint' ? 'Entry' : 'Exit'} point set (${Math.round(point.x)}, ${Math.round(point.y)})`
+            : `${which === 'entryPoint' ? 'Entry' : 'Exit'} point cleared`,
+          'editor',
+        );
+      },
+
+      deleteWalkArea(areaId) {
+        withActiveScene((scene) => ({
+          ...scene,
+          walkAreas: scene.walkAreas.filter((a) => a.id !== areaId),
+        }));
+        if (get().selectedWalkAreaId === areaId) {
+          set({ selectedWalkAreaId: null, selectedWalkObstacleId: null });
+        }
+        logger.info('Walkable area deleted', 'editor');
+      },
+
+      /* -------------------------------------------------------------- selection */
+
+      selectEntities(ids) {
+        const project = get().project;
+        if (!project) return;
+        const scene = getActiveScene(project);
+        const valid = ids.filter((id) => scene.entities.some((e) => e.id === id));
+        set({
+          selectedEntityIds: valid,
+          selectedHotspotId: null,
+          selectedWalkAreaId: null,
+          selectedWalkObstacleId: null,
+          selectedBackgroundId: null,
+          selectedLayerId: null,
+        });
       },
 
       selectEntity(entityId) {
-        set({ selectedEntityId: entityId });
+        get().selectEntities(entityId ? [entityId] : []);
       },
+
+      toggleEntitySelection(entityId) {
+        const current = get().selectedEntityIds;
+        const next = current.includes(entityId)
+          ? current.filter((id) => id !== entityId)
+          : [...current, entityId];
+        get().selectEntities(next);
+      },
+
+      selectHotspot(hotspotId) {
+        set({
+          selectedHotspotId: hotspotId,
+          selectedEntityIds: [],
+          selectedWalkAreaId: null,
+          selectedWalkObstacleId: null,
+          selectedBackgroundId: null,
+          selectedLayerId: null,
+        });
+      },
+
+      selectWalkArea(areaId, obstacleId = null) {
+        set({
+          selectedWalkAreaId: areaId,
+          selectedWalkObstacleId: obstacleId,
+          selectedHotspotId: null,
+          selectedEntityIds: [],
+          selectedBackgroundId: null,
+          selectedLayerId: null,
+        });
+      },
+
+      selectBackground(backgroundId) {
+        set({
+          selectedBackgroundId: backgroundId,
+          selectedHotspotId: null,
+          selectedWalkAreaId: null,
+          selectedWalkObstacleId: null,
+          selectedEntityIds: [],
+          selectedLayerId: null,
+        });
+      },
+
+      selectLayer(layerId) {
+        set({ selectedLayerId: layerId });
+      },
+
+      clearSelection() {
+        set({ ...EMPTY_SELECTION });
+      },
+
+      setSnapToGrid(enabled) {
+        set({ snapToGrid: enabled });
+      },
+
+      /* ------------------------------------------------------------------ misc */
 
       updateProjectName(name) {
         const project = get().project;
@@ -428,7 +1094,7 @@ export function createEditorStore(deps: EditorDeps) {
           project: parsed.value,
           past: state.past.slice(0, -1),
           future: [...state.future, JSON.stringify(state.project)],
-          selectedEntityId: null,
+          ...EMPTY_SELECTION,
         });
         autosave(parsed.value, set);
         logger.info('Undo', 'editor');
@@ -449,7 +1115,7 @@ export function createEditorStore(deps: EditorDeps) {
           project: parsed.value,
           future: state.future.slice(0, -1),
           past: [...state.past, JSON.stringify(state.project)],
-          selectedEntityId: null,
+          ...EMPTY_SELECTION,
         });
         autosave(parsed.value, set);
         logger.info('Redo', 'editor');

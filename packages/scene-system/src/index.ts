@@ -1,19 +1,73 @@
 export {
+  BackgroundLayerKindSchema,
+  CircleHotspotSchema,
   EntityKindSchema,
   HexColorSchema,
   IdSchema,
+  LAYER_KINDS,
+  LayerKindSchema,
+  PolygonHotspotSchema,
+  RectangleHotspotSchema,
+  SceneBackgroundSchema,
   SceneEntitySchema,
+  SceneHotspotSchema,
+  SceneImageSchema,
+  SceneLayerSchema,
   SceneSchema,
   SizeSchema,
   Vec2Schema,
+  WalkAreaSchema,
+  WalkObstacleSchema,
+  createCanonicalLayers,
 } from './schema.js';
-export type { EntityKind, Scene, SceneEntity, Size, Vec2 } from './schema.js';
+export type {
+  BackgroundLayerKind,
+  CircleHotspot,
+  EntityKind,
+  LayerKind,
+  PolygonHotspot,
+  RectangleHotspot,
+  Scene,
+  SceneBackground,
+  SceneEntity,
+  SceneHotspot,
+  SceneImage,
+  SceneLayer,
+  Size,
+  Vec2,
+  WalkArea,
+  WalkObstacle,
+} from './schema.js';
 export {
   DEFAULT_SCENE_BACKGROUND,
   DEFAULT_SCENE_HEIGHT,
   DEFAULT_SCENE_WIDTH,
+  createBackgroundLayer,
+  createCircleHotspot,
   createEntity,
+  createPolygonHotspot,
+  createRectangleHotspot,
   createScene,
+  createWalkArea,
+  createWalkObstacle,
+  getLayerByKind,
+  getLayerIndex,
 } from './defaults.js';
-export type { CreateEntityOptions, CreateSceneOptions } from './defaults.js';
-export { clampEntityPosition, clampSceneEntities, findEntity, moveEntity } from './geometry.js';
+export type {
+  CreateBackgroundOptions,
+  CreateEntityOptions,
+  CreateHotspotOptions,
+  CreateSceneOptions,
+} from './defaults.js';
+export {
+  clampEntityPosition,
+  clampSceneEntities,
+  findEntity,
+  moveEntity,
+  pointInPolygon,
+  polygonBounds,
+  polygonCentroid,
+  snapPoint,
+  snapValue,
+} from './geometry.js';
+export type { PolygonBounds } from './geometry.js';

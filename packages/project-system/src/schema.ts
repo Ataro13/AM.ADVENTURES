@@ -4,12 +4,15 @@ import { HexColorSchema, IdSchema, SceneSchema } from '@am-adventure/scene-syste
 /**
  * `project.json` document schema.
  *
- * Phase 01 stores the whole project (settings + all scenes) in a single
- * human-readable JSON file so it can be versioned, diffed and opened
- * without the editor. Later phases may split assets/scenes into folders
- * behind the same `formatVersion` migration mechanism.
+ * The whole project (settings + all scenes, including embedded background
+ * images as data URLs) lives in a single human-readable JSON file so it can
+ * be versioned, diffed and opened without the editor.
+ *
+ * - v1 (Phase 01): scenes with entities only.
+ * - v2 (Phase 02): + layers, background layers, hotspots, walkable areas,
+ *   entity rotation/layer assignment. v1 files migrate losslessly on open.
  */
-export const PROJECT_FORMAT_VERSION = 1 as const;
+export const PROJECT_FORMAT_VERSION = 2 as const;
 
 export const ProjectSettingsSchema = z.object({
   /** Default window size used by the standalone runtime / Tauri shell. */

@@ -18,18 +18,30 @@ import { ProjectManager } from './components/ProjectManager.js';
 import { NewProjectDialog } from './components/NewProjectDialog.js';
 import { ProjectSettingsDialog } from './components/ProjectSettingsDialog.js';
 import { Dialog } from './components/Dialog.js';
-import type { ProjectSettings, RecentProject } from '@am-adventure/project-system';
+import type { RecentProject } from '@am-adventure/project-system';
 
 type DialogKind = 'new' | 'settings' | 'about' | 'shortcuts' | null;
 
 const RUNTIME_URL =
   (import.meta.env.VITE_RUNTIME_URL as string | undefined) ?? 'http://localhost:5174';
 
+/** Deletes whatever the current selection is (hotspot > walk area > background > entities). */
+function deleteCurrentSelection(state: ReturnType<typeof useEditorStore.getState>): void {
+  if (state.selectedHotspotId) {
+    state.deleteHotspot(state.selectedHotspotId);
+  } else if (state.selectedWalkAreaId) {
+    state.deleteWalkArea(state.selectedWalkAreaId);
+  } else if (state.selectedBackgroundId) {
+    state.removeBackground(state.selectedBackgroundId);
+  } else if (state.selectedEntityIds.length > 0) {
+    state.deleteEntities(state.selectedEntityIds);
+  }
+}
+
 export default function App() {
   const project = useEditorStore((s) => s.project);
   const loaded = useEditorStore((s) => s.loaded);
   const recentProjects = useEditorStore((s) => s.recentProjects);
-  const selectedEntityId = useEditorStore((s) => s.selectedEntityId);
   const runtimeState = useEditorStore((s) => s.runtimeState);
   const consoleEntries = useEditorStore((s) => s.consoleEntries);
   const past = useEditorStore((s) => s.past);
@@ -210,9 +222,7 @@ export default function App() {
           state.addEntity('spawn');
           break;
         case 'scene.deleteEntity':
-          if (state.selectedEntityId) {
-            state.deleteEntity(state.selectedEntityId);
-          }
+          deleteCurrentSelection(state);
           break;
         case 'game.play':
           state.setRuntimeState('playing');
@@ -282,9 +292,23 @@ export default function App() {
       ) {
         event.preventDefault();
         state.redo();
-      } else if (!mod && event.key === 'Delete' && state.selectedEntityId) {
+      } else if (mod && event.key.toLowerCase() === 'd') {
         event.preventDefault();
-        state.deleteEntity(state.selectedEntityId);
+        if (state.selectedHotspotId) {
+          state.duplicateHotspot(state.selectedHotspotId);
+        } else if (state.selectedEntityIds.length > 0) {
+          state.duplicateEntities();
+        }
+      } else if (
+        !mod &&
+        event.key === 'Delete' &&
+        (state.selectedEntityIds.length > 0 ||
+          state.selectedHotspotId ||
+          state.selectedWalkAreaId ||
+          state.selectedBackgroundId)
+      ) {
+        event.preventDefault();
+        deleteCurrentSelection(state);
       } else if (!mod && event.code === 'Space' && state.project) {
         event.preventDefault();
         state.setRuntimeState(state.runtimeState === 'playing' ? 'paused' : 'playing');
@@ -343,8 +367,6 @@ export default function App() {
   }
 
   const activeScene = getActiveScene(project);
-  const selectedEntity =
-    activeScene.entities.find((entity) => entity.id === selectedEntityId) ?? null;
 
   const menus: MenuDef[] = [
     {
@@ -384,9 +406,13 @@ export default function App() {
         { id: 'sep-scene', label: '', separator: true },
         {
           id: 'scene.deleteEntity',
-          label: 'Delete Selected Entity',
+          label: 'Delete Selection',
           shortcut: 'Del',
-          disabled: selectedEntityId === null,
+          disabled:
+            useEditorStore.getState().selectedEntityIds.length === 0 &&
+            !useEditorStore.getState().selectedHotspotId &&
+            !useEditorStore.getState().selectedWalkAreaId &&
+            !useEditorStore.getState().selectedBackgroundId,
         },
       ],
     },
@@ -449,44 +475,17 @@ export default function App() {
       </header>
 
       <div className="workbench" style={{ gridTemplateColumns: columns }}>
-        {showExplorer && (
-          <ProjectExplorer
-            project={project}
-            activeScene={activeScene}
-            selectedEntityId={selectedEntityId}
-            onSelectScene={(id) => useEditorStore.getState().selectScene(id)}
-            onAddScene={() => useEditorStore.getState().addScene()}
-            onSelectEntity={(id) => useEditorStore.getState().selectEntity(id)}
-            onAddEntity={(kind) => useEditorStore.getState().addEntity(kind)}
-            onDeleteEntity={(id) => useEditorStore.getState().deleteEntity(id)}
-          />
-        )}
+        {showExplorer && <ProjectExplorer project={project} activeScene={activeScene} />}
 
         <Viewport
           key={activeScene.id}
           scene={activeScene}
-          selectedEntityId={selectedEntityId}
           runtimeState={runtimeState}
-          onSelectEntity={(id) => useEditorStore.getState().selectEntity(id)}
-          onMoveEntity={(id, position) => useEditorStore.getState().updateEntity(id, { position })}
           onRuntimeLog={logRuntime}
           onRuntimeError={handleRuntimeError}
         />
 
-        {showInspector && (
-          <Inspector
-            project={project}
-            scene={activeScene}
-            entity={selectedEntity}
-            onProjectName={(name) => useEditorStore.getState().updateProjectName(name)}
-            onProjectSettings={(patch: Partial<ProjectSettings>) =>
-              useEditorStore.getState().updateProjectSettings(patch)
-            }
-            onUpdateScene={(patch) => useEditorStore.getState().updateActiveScene(patch)}
-            onUpdateEntity={(id, patch) => useEditorStore.getState().updateEntity(id, patch)}
-            onDeleteEntity={(id) => useEditorStore.getState().deleteEntity(id)}
-          />
-        )}
+        {showInspector && <Inspector project={project} scene={activeScene} />}
       </div>
 
       <ConsolePanel
@@ -536,9 +535,13 @@ export default function App() {
               adventures, built by <strong>AM.GAMES</strong>.
             </p>
             <p>
-              Phase 01 — Core Foundation: project files (<code>project.json</code>, format v1),
-              scene editor, and a Phaser 3 runtime you can start with Play. Inventory, dialogs,
-              puzzles and cutscenes arrive in later phases.
+              Phase 02 — Scene Editor: layered scenes (Background / Far Background / Midground /
+              Objects / Characters / Foreground / Effects), embedded background images with scale,
+              offset and parallax, visual Hotspot drawing (Rectangle / Circle / Polygon), Walkable
+              Area drawing with obstacles and entry/exit points, and a Phaser 3 runtime you can
+              start with Play. Project files are <code>project.json</code> format v2 (v1 files
+              migrate automatically). Inventory, dialogs, puzzles and cutscenes arrive in later
+              phases.
             </p>
             <p>
               Editor: React + Vite + Tauri 2 · Runtime: Phaser 3 · State: Zustand · Validation: Zod.
@@ -568,7 +571,19 @@ export default function App() {
               </tr>
               <tr>
                 <td>Delete</td>
-                <td>Delete selected entity</td>
+                <td>Delete current selection (object / hotspot / area / background)</td>
+              </tr>
+              <tr>
+                <td>Ctrl+D</td>
+                <td>Duplicate selected object(s) or hotspot</td>
+              </tr>
+              <tr>
+                <td>Shift+Click</td>
+                <td>Multi-select objects in the viewport</td>
+              </tr>
+              <tr>
+                <td>Esc</td>
+                <td>Cancel drawing / back to Select tool</td>
               </tr>
               <tr>
                 <td>Esc</td>

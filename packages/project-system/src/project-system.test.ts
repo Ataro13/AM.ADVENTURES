@@ -6,24 +6,50 @@ import { ProjectSchema } from './schema.js';
 import { LocalStorageProjectStorage, MemoryProjectStorage } from './storage.js';
 import { MemoryRecentProjectsStore, addToRecentList } from './recent.js';
 
-describe('createProject', () => {
-  it('creates a valid project with one starter scene and entities', () => {
+describe('createProject (Phase 02 demo room)', () => {
+  it('creates a valid v2 project with the starter scene active', () => {
     const project = createProject('Lost Mechanism');
     expect(ProjectSchema.parse(project)).toEqual(project);
-    expect(project.formatVersion).toBe(1);
+    expect(project.formatVersion).toBe(2);
     expect(project.scenes).toHaveLength(1);
-    expect(project.scenes[0]?.entities.length).toBeGreaterThan(0);
     expect(project.activeSceneId).toBe(project.scenes[0]?.id);
+  });
+
+  it('demo room has a background image, 3 layers in use, 5 objects, 3 hotspots, 1 walkable area', () => {
+    const project = createProject('Demo');
+    const scene = project.scenes[0]!;
+
+    const bg = scene.backgrounds.find((b) => b.image !== null);
+    expect(bg).toBeDefined();
+    expect(bg!.image!.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
+    expect(bg!.image!.width).toBe(640);
+    expect(bg!.image!.height).toBe(360);
+
+    const usedLayerIds = new Set(scene.entities.map((e) => e.layerId));
+    expect(usedLayerIds.size).toBeGreaterThanOrEqual(3);
+    expect(scene.entities).toHaveLength(5);
+
+    expect(scene.hotspots.map((h) => h.shape).sort()).toEqual(['circle', 'polygon', 'rectangle']);
+    for (const hotspot of scene.hotspots) {
+      expect(hotspot.linkedEntityId).not.toBeNull();
+      expect(scene.entities.some((e) => e.id === hotspot.linkedEntityId)).toBe(true);
+    }
+
+    expect(scene.walkAreas).toHaveLength(1);
+    const area = scene.walkAreas[0]!;
+    expect(area.obstacles).toHaveLength(1);
+    expect(area.entryPoint).not.toBeNull();
+    expect(area.exitPoint).not.toBeNull();
   });
 });
 
 describe('serialize / parse round-trip', () => {
-  it('survives a full write-read cycle unchanged', () => {
+  it('survives a full write-read cycle unchanged (including the embedded image)', () => {
     const project = createProject('Round Trip');
     const serialized = serializeProject(project);
     expect(serialized.ok).toBe(true);
     if (!serialized.ok) return;
-    expect(serialized.value).toContain('"formatVersion": 1');
+    expect(serialized.value).toContain('"formatVersion": 2');
     const parsed = parseProjectJson(serialized.value);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
@@ -56,7 +82,54 @@ describe('serialize / parse round-trip', () => {
 });
 
 describe('migrations', () => {
-  it('normalizes a pre-versioning (v0) document', () => {
+  it('upgrades a v1 (Phase 01) document to v2 losslessly', () => {
+    const v1 = {
+      id: 'project_v1',
+      name: 'Phase One Game',
+      formatVersion: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      settings: { windowWidth: 1280, windowHeight: 720, defaultBackgroundColor: '#111114' },
+      activeSceneId: 'scene_v1',
+      scenes: [
+        {
+          id: 'scene_v1',
+          name: 'Old Room',
+          width: 1280,
+          height: 720,
+          backgroundColor: '#222222',
+          spawnPoint: { x: 640, y: 480 },
+          entities: [
+            {
+              id: 'entity_1',
+              name: 'Box',
+              kind: 'rectangle',
+              position: { x: 200, y: 200 },
+              size: { width: 80, height: 60 },
+              color: '#ff0000',
+              visible: true,
+              opacity: 1,
+            },
+          ],
+        },
+      ],
+    };
+    const migrated = migrateProject(v1);
+    expect(migrated.ok).toBe(true);
+    if (migrated.ok) {
+      expect(migrated.value.formatVersion).toBe(2);
+      const scene = migrated.value.scenes[0]!;
+      expect(scene.layers.length).toBe(7);
+      const objectsLayer = scene.layers.find((l) => l.kind === 'objects')!;
+      expect(scene.entities[0]).toMatchObject({ rotation: 0, layerId: objectsLayer.id });
+      expect(scene.backgrounds).toHaveLength(1);
+      expect(scene.hotspots).toEqual([]);
+      expect(scene.walkAreas).toEqual([]);
+      expect(scene.backgroundColor).toBe('#222222');
+    }
+  });
+
+  it('normalizes a pre-versioning (v0) document and upgrades it to v2', () => {
     const v0 = {
       id: 'project_old',
       name: 'Old Game',
@@ -73,10 +146,11 @@ describe('migrations', () => {
     const migrated = migrateProject(v0);
     expect(migrated.ok).toBe(true);
     if (migrated.ok) {
-      expect(migrated.value.formatVersion).toBe(1);
+      expect(migrated.value.formatVersion).toBe(2);
       expect(migrated.value.activeSceneId).toBe('scene_old');
       expect(migrated.value.scenes[0]?.backgroundColor).toBe('#111114');
       expect(migrated.value.scenes[0]?.entities[0]?.color).toBe('#3b82f6');
+      expect(migrated.value.scenes[0]?.layers.length).toBe(7);
     }
   });
 

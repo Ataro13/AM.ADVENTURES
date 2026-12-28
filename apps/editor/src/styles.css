@@ -1344,3 +1344,443 @@ input[type='color'] {
     grid-template-columns: 210px minmax(0, 1fr) 248px !important;
   }
 }
+
+/* ============================================================
+   Phase 02 — Scene Editor additions
+   ============================================================ */
+
+/* --- viewport tools row --- */
+.viewport__tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.tool-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 100ms ease,
+    color 100ms ease,
+    background 100ms ease;
+}
+
+.tool-button:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+.tool-button--active {
+  background: rgba(255, 212, 0, 0.14);
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+
+.tool-button--finish {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.viewport__tool-hint {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.viewport__tool-hint-warn {
+  color: var(--warning);
+}
+
+/* --- background layers in the frame --- */
+.scene-bg {
+  position: absolute;
+  z-index: 0;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.scene-bg--selected {
+  outline: 2px solid var(--yellow);
+  outline-offset: -2px;
+}
+
+.scene-bg--locked {
+  cursor: not-allowed;
+}
+
+.scene-bg--placeholder {
+  width: 30%;
+  aspect-ratio: 16 / 9;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.45);
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.06) 0 10px, transparent 10px 20px),
+    rgba(32, 32, 37, 0.85);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.scene-bg--placeholder small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* --- SVG overlays (walk areas under entities, hotspots above) --- */
+.scene-overlay-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.scene-overlay-svg--hotspots {
+  z-index: 4;
+}
+
+.walk-poly {
+  fill: rgba(53, 201, 130, 0.16);
+  stroke: var(--success);
+  stroke-width: 2;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.walk-poly--selected {
+  fill: rgba(53, 201, 130, 0.26);
+  stroke-width: 3;
+}
+
+.walk-poly__label {
+  fill: var(--success);
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.obstacle-poly {
+  fill: rgba(240, 82, 82, 0.28);
+  stroke: var(--error);
+  stroke-width: 2;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.obstacle-poly--selected {
+  fill: rgba(240, 82, 82, 0.42);
+  stroke-width: 3;
+}
+
+.walk-marker circle {
+  stroke: #0b0b0d;
+  stroke-width: 2;
+}
+
+.walk-marker text {
+  fill: #0b0b0d;
+  font-size: 9px;
+  font-weight: 800;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.walk-marker--entry circle {
+  fill: var(--success);
+}
+
+.walk-marker--exit circle {
+  fill: var(--yellow);
+}
+
+.hotspot-shape {
+  fill: rgba(255, 212, 0, 0.12);
+  stroke: var(--yellow);
+  stroke-width: 2;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.hotspot-shape--selected {
+  fill: rgba(255, 212, 0, 0.24);
+  stroke-width: 3;
+}
+
+.hotspot-shape--editor-hidden {
+  opacity: 0.35;
+  stroke-dasharray: 6 4;
+}
+
+.hotspot-shape--draft {
+  pointer-events: none;
+}
+
+.hotspot-shape__label {
+  fill: var(--yellow);
+  font-size: 12px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.8);
+  stroke-width: 3;
+  pointer-events: none;
+}
+
+.vertex-handle {
+  fill: var(--yellow);
+  stroke: #0b0b0d;
+  stroke-width: 1.5;
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.draft-shape polygon {
+  fill: rgba(53, 201, 130, 0.18);
+  stroke: var(--success);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+
+.draft-shape circle {
+  fill: var(--success);
+  pointer-events: none;
+}
+
+.draft-shape--hotspot polygon {
+  fill: rgba(255, 212, 0, 0.14);
+  stroke: var(--yellow);
+}
+
+.draft-shape--hotspot circle {
+  fill: var(--yellow);
+}
+
+/* --- entity states --- */
+.scene-entity--locked {
+  cursor: not-allowed;
+}
+
+.scene-entity--layer-hidden {
+  outline: 1.5px dashed rgba(255, 255, 255, 0.5);
+  outline-offset: 1px;
+}
+
+.scene-entity:has(.scene-entity__resize-handle) {
+  overflow: visible;
+}
+
+.scene-entity__lock {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  background: var(--error);
+  color: #fff;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.scene-entity__resize-handle {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 2px solid var(--yellow);
+  background: #0b0b0d;
+  cursor: nwse-resize;
+  z-index: 6;
+}
+
+/* spawn becomes draggable in Phase 02 */
+.scene-frame__spawn {
+  pointer-events: auto;
+  cursor: grab;
+  z-index: 6;
+}
+
+.scene-frame__spawn--dragging {
+  cursor: grabbing;
+  border-color: var(--yellow);
+}
+
+/* --- explorer additions --- */
+.explorer__rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--yellow);
+  background: var(--elevated);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.explorer__icon-button {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    color 100ms ease,
+    border-color 100ms ease,
+    background 100ms ease;
+}
+
+.explorer__icon-button:hover {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--elevated);
+}
+
+.explorer__icon-button--locked {
+  color: var(--yellow);
+}
+
+.explorer__layer-row,
+.explorer__obstacle-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.explorer__obstacle-row {
+  margin-left: 16px;
+}
+
+.explorer__item--nested {
+  padding-left: 14px;
+}
+
+.explorer__section-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.explorer__add-row--inline {
+  margin-top: 0;
+  flex-wrap: nowrap;
+}
+
+.explorer__bg-thumb {
+  width: 28px;
+  height: 20px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: var(--elevated);
+}
+
+.explorer__bg-thumb--empty {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.08) 0 5px, transparent 5px 10px),
+    var(--elevated);
+}
+
+/* --- inspector additions --- */
+.field select {
+  width: 100%;
+  height: 30px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.field input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--yellow);
+  cursor: pointer;
+}
+
+.field__slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.field__slider-row input[type='number'] {
+  width: 76px;
+  flex: none;
+}
+
+.inspector__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.inspector__obstacle-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.inspector__bg-image-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inspector__bg-thumb {
+  width: 96px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
+
+.inspector__section h4 {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+/* Label entities: let long text spill visually instead of clipping in the editor */
+.scene-entity--label {
+  overflow: visible;
+}

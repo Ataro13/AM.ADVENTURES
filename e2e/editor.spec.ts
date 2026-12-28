@@ -1,15 +1,33 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * Phase 01 acceptance flows (browser build), mapped to the acceptance list:
- * 1. launch editor → 2. create project → 3. create scene →
- * 4. add entity → 5. select + move entity → 6. edit via Inspector →
- * 7. Play → 8. real Phaser canvas → 9. Pause → 10. Stop →
- * 11. reload editor → 12. project restored from autosave.
+ * Browser E2E flows for the editor.
+ *
+ * Phase 01 acceptance flow (kept): launch → create project → create scene →
+ * add entity → select + move → edit via Inspector → Play → Pause → Stop →
+ * reload → restored from autosave.
+ *
+ * Phase 02 additions: demo room (background image, layered objects,
+ * hotspots, walkable area), drawing a rectangle hotspot and a walkable
+ * area polygon, layer locking, scene duplication, background image import,
+ * and persistence of all of it across a reload.
  *
  * Prerequisites: `pnpm exec playwright install chromium` (or set
  * PW_EXECUTABLE_PATH to a Chromium binary). Run: `pnpm test:e2e`.
  */
+
+const TINY_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+async function createProject(page: import('@playwright/test').Page, name: string) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await page.getByLabel('Project name').fill(name);
+  await page.getByRole('button', { name: 'Create Project' }).click();
+  await expect(page.getByLabel('Project explorer')).toBeVisible();
+  await expect(page.getByLabel(/Scene .* editor canvas/)).toBeVisible();
+}
+
 test('full flow: create, scene, entity, drag, inspector, play/pause/stop', async ({ page }) => {
   await page.goto('/');
 
@@ -32,7 +50,7 @@ test('full flow: create, scene, entity, drag, inspector, play/pause/stop', async
   ).toBeVisible();
 
   // 4. Add an entity — it becomes selected and the Inspector shows it.
-  await page.getByRole('button', { name: 'Add rectangle entity' }).click();
+  await page.getByRole('button', { name: 'Add rectangle object' }).click();
   const entitySection = page.locator('section[aria-label="Selected entity"]');
   await expect(entitySection).toBeVisible();
 
@@ -126,4 +144,115 @@ test('no horizontal overflow at desktop window sizes', async ({ page }) => {
     );
     expect(overflow.bodyScrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
   }
+});
+
+test('phase 02: demo room, layer lock, scene duplicate, draw hotspot + walkable area, persist', async ({
+  page,
+}) => {
+  await createProject(page, 'Phase Two E2E');
+
+  const explorer = page.getByLabel('Project explorer');
+
+  // Demo room: embedded background image, 5 objects, 3 hotspots, 1 walkable area.
+  await expect(page.locator('img.scene-bg')).toBeVisible();
+  await expect(explorer.getByText('Hero', { exact: true }).first()).toBeVisible();
+  await expect(explorer.getByText(/Hotspots — 3/)).toBeVisible();
+  await expect(explorer.getByText('Main Floor', { exact: true })).toBeVisible();
+  await expect(explorer.getByText(/Walkable Areas — 1/)).toBeVisible();
+
+  // Layer locking: locking Objects blocks adding objects to it.
+  await page.getByRole('button', { name: 'Lock layer Objects' }).click();
+  await page.getByRole('button', { name: 'Add rectangle object' }).click();
+  await expect(explorer.getByText(/Objects — 5/)).toBeVisible();
+  await page.getByRole('button', { name: 'Unlock layer Objects' }).click();
+
+  // Scene duplication creates an activated copy with fresh content ids.
+  await page.getByRole('button', { name: 'Duplicate scene Main Scene' }).click();
+  await expect(explorer.getByText('Main Scene Copy', { exact: true })).toBeVisible();
+  await expect(explorer.getByText(/Hotspots — 3/)).toBeVisible();
+
+  // Switch back to the original scene.
+  await explorer.getByRole('button', { name: /^Main Scene 1280/ }).click();
+  await expect(page.getByText(/Scene Main Scene ·/)).toBeVisible();
+
+  const frame = page.locator('.scene-frame');
+  const frameBox = await frame.boundingBox();
+  expect(frameBox).not.toBeNull();
+  const at = (fx: number, fy: number) => ({
+    x: frameBox!.x + frameBox!.width * fx,
+    y: frameBox!.y + frameBox!.height * fy,
+  });
+
+  // Draw a rectangle hotspot with the Hotspot Rect tool.
+  await page.getByRole('button', { name: 'Hotspot Rect' }).click();
+  const a = at(0.12, 0.15);
+  const b = at(0.34, 0.34);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('section[aria-label="Selected hotspot"]')).toBeVisible();
+  await expect(explorer.getByText(/Hotspots — 4/)).toBeVisible();
+
+  // Draw a polygon walkable area with the Walk Area tool (double-click to finish).
+  await page.getByRole('button', { name: 'Walk Area' }).click();
+  for (const [fx, fy] of [
+    [0.05, 0.34],
+    [0.22, 0.34],
+    [0.22, 0.52],
+    [0.05, 0.52],
+  ]) {
+    const p = at(fx, fy);
+    await page.mouse.click(p.x, p.y);
+  }
+  const last = at(0.05, 0.52);
+  await page.mouse.dblclick(last.x, last.y);
+  await expect(page.locator('section[aria-label="Selected walkable area"]')).toBeVisible();
+  await expect(explorer.getByText(/Walkable Areas — 2/)).toBeVisible();
+
+  // Everything persisted: reload and verify counts + active scene.
+  await expect(page.getByText(/Autosaved/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Project explorer')).toBeVisible();
+  await expect(page.getByLabel('Project explorer').getByText(/Hotspots — 4/)).toBeVisible();
+  await expect(page.getByLabel('Project explorer').getByText(/Walkable Areas — 2/)).toBeVisible();
+  await expect(
+    page.getByLabel('Project explorer').getByText('Main Scene', { exact: true }),
+  ).toBeVisible();
+});
+
+test('phase 02: background image import replaces the demo image and persists', async ({ page }) => {
+  await createProject(page, 'Background Import E2E');
+
+  // Select the background layer in the Explorer → Inspector shows real props.
+  await page
+    .getByLabel('Project explorer')
+    .getByRole('button', { name: /Main Background/ })
+    .first()
+    .click();
+  const bgSection = page.locator('section[aria-label="Selected background"]');
+  await expect(bgSection).toBeVisible();
+  await expect(bgSection.getByText('demo-room.png')).toBeVisible();
+
+  // Import a replacement PNG into the (hidden) file input.
+  const input = page.locator('input[type="file"][accept*="image"]');
+  await input.setInputFiles({
+    name: 'tiny.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(TINY_PNG_BASE64, 'base64'),
+  });
+  await expect(bgSection.getByText(/tiny\.png/)).toBeVisible();
+
+  // Persisted across reload.
+  await expect(page.getByText(/Autosaved/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Project explorer')).toBeVisible();
+  await page
+    .getByLabel('Project explorer')
+    .getByRole('button', { name: /Main Background/ })
+    .first()
+    .click();
+  await expect(
+    page.locator('section[aria-label="Selected background"]').getByText(/tiny\.png/),
+  ).toBeVisible();
 });

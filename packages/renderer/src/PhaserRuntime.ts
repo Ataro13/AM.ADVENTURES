@@ -1,18 +1,28 @@
 import { AppError } from '@am-adventure/core';
+import { polygonCentroid } from '@am-adventure/scene-system';
 import type { Scene } from '@am-adventure/scene-system';
 import type Phaser from 'phaser';
-import { hexToNumber, toRenderModel } from './types.js';
+import { backgroundTextureKey, hexToNumber, toRenderModel } from './types.js';
 import type { RenderModel, RuntimeCallbacks, RuntimeState } from './types.js';
 
 const SCENE_KEY = 'am-runtime';
+const DEPTH_WALK = 800;
+const DEPTH_GRID = 900;
+const DEPTH_SPAWN = 950;
+const DEPTH_ENTITY_BASE = 1000;
+const DEPTH_HOTSPOT = 5000;
 
 /**
- * Phaser 3 runtime bridge.
+ * Phaser 3 runtime bridge (Phase 02: layered scenes).
  *
  * Owns exactly one Phaser.Game instance. `mount()` loads Phaser lazily
  * (dynamic import) so editor bundles and Node tests never pay for Phaser
  * unless Play is pressed. The scene document is converted to a plain
- * render model; `setScene()` re-renders it immediately when playing.
+ * render model (layers, background images, hotspots, walkable areas);
+ * `setScene()` re-renders it immediately when playing.
+ *
+ * Background images are embedded data URLs: textures are loaded through
+ * the Phaser loader on first sight and the scene redraws on completion.
  *
  * State machine: idle --mount--> playing --pause--> paused --play--> playing
  *                playing/paused --stop--> stopped --mount/play--> playing
@@ -70,13 +80,31 @@ export class PhaserRuntime {
     const modelRef = { current: toRenderModel(scene) };
     this.modelRef = modelRef;
     let sceneInstance: Phaser.Scene | null = null;
+    const loadingTextures = new Set<string>();
+
+    const ensureBackgroundTexture = (
+      phaserScene: Phaser.Scene,
+      key: string,
+      dataUrl: string,
+    ): void => {
+      if (phaserScene.textures.exists(key) || loadingTextures.has(key)) {
+        return;
+      }
+      loadingTextures.add(key);
+      phaserScene.load.image(key, dataUrl);
+      phaserScene.load.once(PhaserLib.Loader.Events.COMPLETE, () => {
+        loadingTextures.delete(key);
+        drawScene(phaserScene);
+      });
+      phaserScene.load.start();
+    };
 
     const drawScene = (phaserScene: Phaser.Scene): void => {
       // Clear previous draw: Phaser `children.removeAll(true)` destroys them.
       phaserScene.children.removeAll(true);
       const model = modelRef.current;
 
-      // Background
+      // Base background color
       phaserScene.add
         .rectangle(
           model.width / 2,
@@ -87,8 +115,71 @@ export class PhaserRuntime {
         )
         .setDepth(0);
 
+      // Background image layers (depth by canonical layer index)
+      for (const bg of model.backgrounds) {
+        if (!bg.visible || !bg.image) {
+          continue;
+        }
+        const depth = bg.layerIndex * 10 + 1;
+        const centerX = model.width / 2 + bg.offsetX;
+        const centerY = model.height / 2 + bg.offsetY;
+        const key = backgroundTextureKey(bg.id, bg.image.dataUrl);
+        if (phaserScene.textures.exists(key)) {
+          phaserScene.add
+            .image(centerX, centerY, key)
+            .setScale(bg.scale)
+            .setAlpha(bg.opacity)
+            .setDepth(depth);
+        } else {
+          ensureBackgroundTexture(phaserScene, key, bg.image.dataUrl);
+          phaserScene.add
+            .rectangle(
+              centerX,
+              centerY,
+              bg.image.width * bg.scale,
+              bg.image.height * bg.scale,
+              0x2a2a33,
+              0.5,
+            )
+            .setDepth(depth);
+        }
+      }
+
+      // Walkable areas (translucent editor/gameplay debugging aid)
+      if (model.walkAreas.length > 0) {
+        const walk = phaserScene.add.graphics().setDepth(DEPTH_WALK);
+        for (const area of model.walkAreas) {
+          walk.fillStyle(0x35c982, 0.16);
+          walk.fillPoints(area.points, true);
+          walk.lineStyle(2, 0x35c982, 0.9);
+          walk.strokePoints(area.points, true);
+          for (const obstacle of area.obstacles) {
+            walk.fillStyle(0xf05252, 0.22);
+            walk.fillPoints(obstacle.points, true);
+            walk.lineStyle(2, 0xf05252, 0.9);
+            walk.strokePoints(obstacle.points, true);
+          }
+        }
+        const marker = (point: { x: number; y: number }, label: string, color: number): void => {
+          phaserScene.add.circle(point.x, point.y, 10, color, 1).setDepth(DEPTH_WALK + 10);
+          phaserScene.add
+            .text(point.x, point.y, label, {
+              fontFamily: 'Inter, system-ui, sans-serif',
+              fontSize: '9px',
+              fontStyle: 'bold',
+              color: '#0b0b0d',
+            })
+            .setOrigin(0.5)
+            .setDepth(DEPTH_WALK + 11);
+        };
+        for (const area of model.walkAreas) {
+          if (area.entryPoint) marker(area.entryPoint, 'IN', 0x35c982);
+          if (area.exitPoint) marker(area.exitPoint, 'OUT', 0xffd400);
+        }
+      }
+
       // Grid (helps scene layout while editing/playing prototypes)
-      const grid = phaserScene.add.graphics().setDepth(1);
+      const grid = phaserScene.add.graphics().setDepth(DEPTH_GRID);
       grid.lineStyle(1, 0xffffff, 0.07);
       for (let x = 0; x <= model.width; x += 64) {
         grid.lineBetween(x, 0, x, model.height);
@@ -98,11 +189,10 @@ export class PhaserRuntime {
       }
 
       // Spawn marker
-      const spawn = phaserScene.add
-        .circle(model.spawnX, model.spawnY, 14, 0x22c55e, 0.25)
-        .setStrokeStyle(2, 0x22c55e, 0.9)
-        .setDepth(4);
-      void spawn;
+      phaserScene.add
+        .circle(model.spawnX, model.spawnY, 14, 0x35c982, 0.25)
+        .setStrokeStyle(2, 0x35c982, 0.9)
+        .setDepth(DEPTH_SPAWN);
       phaserScene.add
         .text(model.spawnX, model.spawnY - 26, 'SPAWN', {
           fontFamily: 'Inter, system-ui, sans-serif',
@@ -110,15 +200,21 @@ export class PhaserRuntime {
           color: '#4ade80',
         })
         .setOrigin(0.5, 1)
-        .setDepth(4);
+        .setDepth(DEPTH_SPAWN);
 
-      // Entities
-      for (const entity of model.entities) {
+      // Entities ordered by layer index, then document order
+      const sortedEntities = model.entities
+        .map((entity, index) => ({ entity, index }))
+        .sort((a, b) => a.entity.layerIndex - b.entity.layerIndex || a.index - b.index)
+        .map((entry) => entry.entity);
+
+      sortedEntities.forEach((entity, order) => {
         if (!entity.visible) {
-          continue;
+          return;
         }
         const color = hexToNumber(entity.color);
-        const depth = 2;
+        const depth = DEPTH_ENTITY_BASE + entity.layerIndex * 100 + order;
+        const rotation = PhaserLib.Math.DegToRad(entity.rotationDeg);
         if (entity.kind === 'circle') {
           phaserScene.add
             .circle(
@@ -129,7 +225,8 @@ export class PhaserRuntime {
               entity.opacity,
             )
             .setStrokeStyle(2, 0xffffff, 0.55)
-            .setDepth(depth);
+            .setDepth(depth)
+            .setRotation(rotation);
         } else if (entity.kind === 'label') {
           phaserScene.add
             .text(entity.centerX, entity.centerY, entity.label || entity.name, {
@@ -139,7 +236,8 @@ export class PhaserRuntime {
             })
             .setOrigin(0.5)
             .setDepth(depth)
-            .setAlpha(entity.opacity);
+            .setAlpha(entity.opacity)
+            .setRotation(rotation);
         } else if (entity.kind === 'spawn') {
           phaserScene.add
             .circle(
@@ -150,7 +248,8 @@ export class PhaserRuntime {
               entity.opacity,
             )
             .setStrokeStyle(2, 0xffffff, 0.6)
-            .setDepth(depth);
+            .setDepth(depth)
+            .setRotation(rotation);
           phaserScene.add
             .text(entity.centerX, entity.centerY, entity.label || 'S', {
               fontFamily: 'Inter, system-ui, sans-serif',
@@ -159,7 +258,8 @@ export class PhaserRuntime {
               fontStyle: 'bold',
             })
             .setOrigin(0.5)
-            .setDepth(depth + 1);
+            .setDepth(depth + 1)
+            .setRotation(rotation);
         } else {
           phaserScene.add
             .rectangle(
@@ -171,7 +271,8 @@ export class PhaserRuntime {
               entity.opacity,
             )
             .setStrokeStyle(2, 0xffffff, 0.55)
-            .setDepth(depth);
+            .setDepth(depth)
+            .setRotation(rotation);
         }
 
         if (entity.kind !== 'label') {
@@ -185,6 +286,44 @@ export class PhaserRuntime {
             })
             .setOrigin(0.5, 0)
             .setDepth(depth);
+        }
+      });
+
+      // Hotspots (yellow debug outlines, as in the editor)
+      if (model.hotspots.length > 0) {
+        const hotspots = phaserScene.add.graphics().setDepth(DEPTH_HOTSPOT);
+        hotspots.lineStyle(2, 0xffd400, 0.95);
+        for (const hotspot of model.hotspots) {
+          let anchorX = hotspot.centerX;
+          let anchorY = hotspot.centerY;
+          if (hotspot.shape === 'rectangle') {
+            hotspots.strokeRect(
+              hotspot.centerX - hotspot.width / 2,
+              hotspot.centerY - hotspot.height / 2,
+              hotspot.width,
+              hotspot.height,
+            );
+            anchorY = hotspot.centerY - hotspot.height / 2 - 4;
+          } else if (hotspot.shape === 'circle') {
+            hotspots.strokeCircle(hotspot.centerX, hotspot.centerY, hotspot.radius);
+            anchorY = hotspot.centerY - hotspot.radius - 4;
+          } else if (hotspot.points.length > 0) {
+            hotspots.strokePoints(hotspot.points, true);
+            const centroid = polygonCentroid(hotspot.points);
+            anchorX = centroid.x;
+            anchorY = centroid.y;
+          }
+          phaserScene.add
+            .text(anchorX, anchorY, `${hotspot.name} · ${hotspot.priority}`, {
+              fontFamily: 'Inter, system-ui, sans-serif',
+              fontSize: '12px',
+              fontStyle: 'bold',
+              color: '#ffd400',
+              backgroundColor: 'rgba(0, 0, 0, 0.65)',
+              padding: { x: 5, y: 2 },
+            })
+            .setOrigin(0.5, 1)
+            .setDepth(DEPTH_HOTSPOT);
         }
       }
     };

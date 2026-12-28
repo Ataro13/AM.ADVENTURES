@@ -1,6 +1,7 @@
 import { AppError, err, isRecord, ok } from '@am-adventure/core';
 import type { Result } from '@am-adventure/core';
 import { createId } from '@am-adventure/core';
+import { createBackgroundLayer, createCanonicalLayers } from '@am-adventure/scene-system';
 import { ProjectSchema } from './schema.js';
 import type { Project } from './schema.js';
 import { DEFAULT_PROJECT_SETTINGS, nowIso } from './defaults.js';
@@ -8,9 +9,12 @@ import { DEFAULT_PROJECT_SETTINGS, nowIso } from './defaults.js';
 /**
  * Migrates an unknown parsed JSON value to the current project format.
  *
- * - `formatVersion: 1` (current) is validated as-is.
+ * - `formatVersion: 2` (current, Phase 02) is validated as-is.
+ * - `formatVersion: 1` (Phase 01) is upgraded to v2: canonical layers are
+ *   created, entities get `rotation: 0` and the Objects layer, and scenes
+ *   gain empty backgrounds/hotspots/walkAreas lists.
  * - Missing `formatVersion` is treated as the pre-versioning v0 draft and
- *   normalized (missing fields filled with safe defaults), then validated.
+ *   normalized (missing fields filled with safe defaults), then upgraded.
  * - Anything newer than we understand is rejected with a clear error so a
  *   future file is never silently mangled by this build.
  */
@@ -25,16 +29,16 @@ export function migrateProject(raw: unknown): Result<Project> {
       new AppError('INVALID_PROJECT', 'Project formatVersion must be a non-negative integer'),
     );
   }
-  if (version > 1) {
+  if (version > 2) {
     return err(
       new AppError(
         'UNSUPPORTED_PROJECT_VERSION',
-        `Project format version ${version} is newer than this editor supports (max 1). Update AM.ADVENTURE to open it.`,
+        `Project format version ${version} is newer than this editor supports (max 2). Update AM.ADVENTURE to open it.`,
       ),
     );
   }
 
-  const candidate = version === 0 ? normalizeV0(raw) : raw;
+  const candidate = version === 2 ? raw : upgradeToV2(version === 0 ? normalizeV0(raw) : raw);
   const parsed = ProjectSchema.safeParse(candidate);
   if (!parsed.success) {
     const details = parsed.error.issues
@@ -49,6 +53,44 @@ export function migrateProject(raw: unknown): Result<Project> {
     );
   }
   return ok(parsed.data);
+}
+
+/** Upgrades a v1 (or normalized v0) document to the v2 shape. */
+function upgradeToV2(raw: Record<string, unknown>): Record<string, unknown> {
+  const scenesRaw = Array.isArray(raw['scenes']) ? raw['scenes'] : [];
+  const scenes = scenesRaw.map((sceneRaw) => {
+    const scene = isRecord(sceneRaw) ? sceneRaw : {};
+    const layers = createCanonicalLayers();
+    const objectsLayer = layers.find((layer) => layer.kind === 'objects') ?? layers[0]!;
+    const entitiesRaw = Array.isArray(scene['entities']) ? scene['entities'] : [];
+    const entities = entitiesRaw.map((entityRaw) => {
+      const entity = isRecord(entityRaw) ? entityRaw : {};
+      const existingLayerId =
+        typeof entity['layerId'] === 'string' &&
+        layers.some((layer) => layer.id === entity['layerId'])
+          ? entity['layerId']
+          : objectsLayer.id;
+      return {
+        ...entity,
+        rotation:
+          typeof entity['rotation'] === 'number' && Number.isFinite(entity['rotation'])
+            ? entity['rotation']
+            : 0,
+        layerId: existingLayerId,
+      };
+    });
+    return {
+      ...scene,
+      layers,
+      backgrounds: Array.isArray(scene['backgrounds'])
+        ? scene['backgrounds']
+        : [createBackgroundLayer('background', 'Main Background')],
+      entities,
+      hotspots: Array.isArray(scene['hotspots']) ? scene['hotspots'] : [],
+      walkAreas: Array.isArray(scene['walkAreas']) ? scene['walkAreas'] : [],
+    };
+  });
+  return { ...raw, formatVersion: 2, scenes };
 }
 
 function normalizeV0(raw: Record<string, unknown>): Record<string, unknown> {

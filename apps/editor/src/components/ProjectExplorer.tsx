@@ -1,8 +1,17 @@
+import { useState } from 'react';
 import {
   Button,
+  ChevronDownIcon,
+  ChevronUpIcon,
   CircleIcon,
+  CopyIcon,
   CrosshairIcon,
+  EyeIcon,
+  EyeOffIcon,
+  FilePlusIcon,
   LayersIcon,
+  LockIcon,
+  LockOpenIcon,
   PlusIcon,
   SquareIcon,
   TrashIcon,
@@ -11,17 +20,12 @@ import {
 import type { ComponentType } from 'react';
 import type { IconProps } from '@am-adventure/ui-components';
 import type { Project } from '@am-adventure/project-system';
-import type { EntityKind, Scene } from '@am-adventure/scene-system';
+import type { BackgroundLayerKind, EntityKind, Scene } from '@am-adventure/scene-system';
+import { useEditorStore } from '../store/editorStore.js';
 
 interface ProjectExplorerProps {
   project: Project;
   activeScene: Scene;
-  selectedEntityId: string | null;
-  onSelectScene(sceneId: string): void;
-  onAddScene(): void;
-  onSelectEntity(entityId: string | null): void;
-  onAddEntity(kind: EntityKind): void;
-  onDeleteEntity(entityId: string): void;
 }
 
 const ADD_KINDS: Array<{ kind: EntityKind; label: string; Icon: ComponentType<IconProps> }> = [
@@ -31,16 +35,47 @@ const ADD_KINDS: Array<{ kind: EntityKind; label: string; Icon: ComponentType<Ic
   { kind: 'spawn', label: 'Spawn', Icon: CrosshairIcon },
 ];
 
-export function ProjectExplorer({
-  project,
-  activeScene,
-  selectedEntityId,
-  onSelectScene,
-  onAddScene,
-  onSelectEntity,
-  onAddEntity,
-  onDeleteEntity,
-}: ProjectExplorerProps) {
+const BACKGROUND_KINDS: Array<{ kind: BackgroundLayerKind; label: string }> = [
+  { kind: 'background', label: 'BG' },
+  { kind: 'far-background', label: 'Far' },
+  { kind: 'midground', label: 'Mid' },
+];
+
+/**
+ * Left panel (Phase 02): scenes (switch/duplicate/rename/delete), canonical
+ * layers (visibility, locking, order), background layers, objects,
+ * hotspots and walkable areas with selection wired into the editor store.
+ */
+export function ProjectExplorer({ project, activeScene }: ProjectExplorerProps) {
+  const selectedEntityIds = useEditorStore((s) => s.selectedEntityIds);
+  const selectedHotspotId = useEditorStore((s) => s.selectedHotspotId);
+  const selectedWalkAreaId = useEditorStore((s) => s.selectedWalkAreaId);
+  const selectedWalkObstacleId = useEditorStore((s) => s.selectedWalkObstacleId);
+  const selectedBackgroundId = useEditorStore((s) => s.selectedBackgroundId);
+  const selectedLayerId = useEditorStore((s) => s.selectedLayerId);
+
+  const [renamingSceneId, setRenamingSceneId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+
+  const store = () => useEditorStore.getState();
+
+  function commitRename(): void {
+    if (renamingSceneId && renameDraft.trim()) {
+      const scene = project.scenes.find((s) => s.id === renamingSceneId);
+      if (scene && scene.id === project.activeSceneId) {
+        store().updateActiveScene({ name: renameDraft.trim() });
+      } else if (scene) {
+        // Rename via full-project touch through updateActiveScene is only
+        // valid for the active scene; switch first, then rename.
+        store().selectScene(scene.id);
+        store().updateActiveScene({ name: renameDraft.trim() });
+      }
+    }
+    setRenamingSceneId(null);
+  }
+
+  const layersFrontToBack = [...activeScene.layers].reverse();
+
   return (
     <aside className="panel explorer" aria-label="Project explorer">
       <div className="panel__header">
@@ -57,6 +92,7 @@ export function ProjectExplorer({
         </div>
       </div>
 
+      {/* ------------------------------------------------------------------ scenes */}
       <div className="explorer__section">
         <div className="explorer__section-row">
           <span className="explorer__section-title explorer__section-title--icon">
@@ -65,73 +101,216 @@ export function ProjectExplorer({
           <Button
             small
             variant="ghost"
-            onClick={onAddScene}
+            onClick={() => store().addScene()}
             title="Add scene"
             aria-label="Add scene"
           >
-            <PlusIcon width={14} height={14} />
+            <FilePlusIcon width={14} height={14} />
           </Button>
         </div>
         <ul className="explorer__list">
-          {project.scenes.map((scene) => (
-            <li key={scene.id}>
-              <button
-                type="button"
-                className={
-                  scene.id === activeScene.id
-                    ? 'explorer__item explorer__item--active'
-                    : 'explorer__item'
-                }
-                onClick={() => onSelectScene(scene.id)}
-                title={`${scene.width}×${scene.height}`}
-              >
-                <span
-                  className="explorer__scene-swatch"
-                  style={{ background: scene.backgroundColor }}
-                />
-                <span className="explorer__item-label">{scene.name}</span>
-                <span className="explorer__item-meta">
-                  {scene.width}×{scene.height}
-                </span>
-              </button>
-            </li>
-          ))}
+          {project.scenes.map((scene) => {
+            const isActive = scene.id === activeScene.id;
+            const isRenaming = renamingSceneId === scene.id;
+            return (
+              <li key={scene.id} className="explorer__entity-row">
+                {isRenaming ? (
+                  <input
+                    className="explorer__rename-input"
+                    autoFocus
+                    value={renameDraft}
+                    onChange={(event) => setRenameDraft(event.target.value)}
+                    onBlur={commitRename}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') commitRename();
+                      if (event.key === 'Escape') setRenamingSceneId(null);
+                    }}
+                    aria-label="Scene name"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className={
+                      isActive ? 'explorer__item explorer__item--active' : 'explorer__item'
+                    }
+                    onClick={() => store().selectScene(scene.id)}
+                    onDoubleClick={() => {
+                      setRenamingSceneId(scene.id);
+                      setRenameDraft(scene.name);
+                    }}
+                    title={`${scene.width}×${scene.height} — double-click to rename`}
+                  >
+                    <span
+                      className="explorer__scene-swatch"
+                      style={{ background: scene.backgroundColor }}
+                    />
+                    <span className="explorer__item-label">{scene.name}</span>
+                    <span className="explorer__item-meta">
+                      {scene.width}×{scene.height}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="explorer__entity-delete"
+                  title={`Duplicate scene "${scene.name}"`}
+                  aria-label={`Duplicate scene ${scene.name}`}
+                  onClick={() => store().duplicateScene(scene.id)}
+                >
+                  <CopyIcon width={13} height={13} />
+                </button>
+                {project.scenes.length > 1 && (
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title={`Delete scene "${scene.name}"`}
+                    aria-label={`Delete scene ${scene.name}`}
+                    onClick={() => store().deleteScene(scene.id)}
+                  >
+                    <TrashIcon width={13} height={13} />
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
 
+      {/* ------------------------------------------------------------------ layers */}
       <div className="explorer__section">
         <div className="explorer__section-row">
-          <span className="explorer__section-title">Entities — {activeScene.name}</span>
+          <span className="explorer__section-title">Layers (front → back)</span>
         </div>
-        {activeScene.entities.length === 0 ? (
-          <p className="explorer__empty">No entities yet. Add one below or drag in the viewport.</p>
-        ) : (
-          <ul className="explorer__list">
-            {activeScene.entities.map((entity) => (
-              <li key={entity.id} className="explorer__entity-row">
+        <ul className="explorer__list">
+          {layersFrontToBack.map((layer) => {
+            const isSelected = layer.id === selectedLayerId;
+            const entityCount = activeScene.entities.filter((e) => e.layerId === layer.id).length;
+            return (
+              <li key={layer.id} className="explorer__layer-row">
                 <button
                   type="button"
                   className={
-                    entity.id === selectedEntityId
+                    isSelected ? 'explorer__item explorer__item--active' : 'explorer__item'
+                  }
+                  onClick={() => store().selectLayer(layer.id)}
+                  title={`${layer.kind} · ${entityCount} object(s)`}
+                >
+                  <span className="explorer__item-label">{layer.name}</span>
+                  <span className="explorer__item-meta">{layer.kind}</span>
+                </button>
+                <button
+                  type="button"
+                  className="explorer__icon-button"
+                  title={
+                    layer.visible ? `Hide layer "${layer.name}"` : `Show layer "${layer.name}"`
+                  }
+                  aria-label={`${layer.visible ? 'Hide' : 'Show'} layer ${layer.name}`}
+                  onClick={() => store().updateLayer(layer.id, { visible: !layer.visible })}
+                >
+                  {layer.visible ? (
+                    <EyeIcon width={14} height={14} />
+                  ) : (
+                    <EyeOffIcon width={14} height={14} />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className={`explorer__icon-button${layer.locked ? ' explorer__icon-button--locked' : ''}`}
+                  title={
+                    layer.locked ? `Unlock layer "${layer.name}"` : `Lock layer "${layer.name}"`
+                  }
+                  aria-label={`${layer.locked ? 'Unlock' : 'Lock'} layer ${layer.name}`}
+                  onClick={() => store().updateLayer(layer.id, { locked: !layer.locked })}
+                >
+                  {layer.locked ? (
+                    <LockIcon width={14} height={14} />
+                  ) : (
+                    <LockOpenIcon width={14} height={14} />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="explorer__icon-button"
+                  title={`Move layer "${layer.name}" front (up)`}
+                  aria-label={`Move layer ${layer.name} front`}
+                  onClick={() => store().moveLayer(layer.id, 'up')}
+                >
+                  <ChevronUpIcon width={14} height={14} />
+                </button>
+                <button
+                  type="button"
+                  className="explorer__icon-button"
+                  title={`Move layer "${layer.name}" back (down)`}
+                  aria-label={`Move layer ${layer.name} back`}
+                  onClick={() => store().moveLayer(layer.id, 'down')}
+                >
+                  <ChevronDownIcon width={14} height={14} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      {/* -------------------------------------------------------------- backgrounds */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">
+            Backgrounds — {activeScene.backgrounds.length}
+          </span>
+          <span
+            className="explorer__add-row explorer__add-row--inline"
+            aria-label="Add background layer"
+          >
+            {BACKGROUND_KINDS.map(({ kind, label }) => (
+              <Button
+                key={kind}
+                small
+                variant="ghost"
+                onClick={() => store().addBackground(kind)}
+                title={`Add ${kind} background layer`}
+                aria-label={`Add ${kind} background layer`}
+              >
+                <PlusIcon width={12} height={12} /> {label}
+              </Button>
+            ))}
+          </span>
+        </div>
+        {activeScene.backgrounds.length === 0 ? (
+          <p className="explorer__empty">
+            No background layers. Add one above, then import an image in the Inspector.
+          </p>
+        ) : (
+          <ul className="explorer__list">
+            {activeScene.backgrounds.map((bg) => (
+              <li key={bg.id} className="explorer__entity-row">
+                <button
+                  type="button"
+                  className={
+                    bg.id === selectedBackgroundId
                       ? 'explorer__item explorer__item--active'
                       : 'explorer__item'
                   }
-                  onClick={() => onSelectEntity(entity.id)}
+                  onClick={() => store().selectBackground(bg.id)}
+                  title={`${bg.layerKind}${bg.image ? ` · ${bg.image.name}` : ' · no image'}`}
                 >
-                  <span
-                    className="explorer__entity-dot"
-                    style={{ background: entity.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="explorer__item-label">{entity.name}</span>
-                  <span className="explorer__item-meta">{entity.kind}</span>
+                  {bg.image ? (
+                    <img className="explorer__bg-thumb" src={bg.image.dataUrl} alt="" />
+                  ) : (
+                    <span
+                      className="explorer__bg-thumb explorer__bg-thumb--empty"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="explorer__item-label">{bg.name}</span>
+                  <span className="explorer__item-meta">{bg.layerKind}</span>
                 </button>
                 <button
                   type="button"
                   className="explorer__entity-delete"
-                  title={`Delete ${entity.name}`}
-                  aria-label={`Delete ${entity.name}`}
-                  onClick={() => onDeleteEntity(entity.id)}
+                  title={`Delete background "${bg.name}"`}
+                  aria-label={`Delete background ${bg.name}`}
+                  onClick={() => store().removeBackground(bg.id)}
                 >
                   <TrashIcon width={13} height={13} />
                 </button>
@@ -139,19 +318,219 @@ export function ProjectExplorer({
             ))}
           </ul>
         )}
-        <div className="explorer__add-row" aria-label="Add entity">
+      </div>
+
+      {/* ----------------------------------------------------------------- objects */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">Objects — {activeScene.entities.length}</span>
+          {selectedEntityIds.length > 0 && (
+            <span className="explorer__section-actions">
+              <button
+                type="button"
+                className="explorer__icon-button"
+                title="Duplicate selected objects (Ctrl+D)"
+                aria-label="Duplicate selected objects"
+                onClick={() => store().duplicateEntities()}
+              >
+                <CopyIcon width={14} height={14} />
+              </button>
+              <button
+                type="button"
+                className="explorer__icon-button"
+                title="Delete selected objects (Del)"
+                aria-label="Delete selected objects"
+                onClick={() => store().deleteEntities(selectedEntityIds)}
+              >
+                <TrashIcon width={14} height={14} />
+              </button>
+            </span>
+          )}
+        </div>
+        {activeScene.entities.length === 0 ? (
+          <p className="explorer__empty">No objects yet. Add one below.</p>
+        ) : (
+          <ul className="explorer__list">
+            {activeScene.entities.map((entity) => {
+              const layer = activeScene.layers.find((l) => l.id === entity.layerId);
+              const isSelected = selectedEntityIds.includes(entity.id);
+              return (
+                <li key={entity.id} className="explorer__entity-row">
+                  <button
+                    type="button"
+                    className={
+                      isSelected ? 'explorer__item explorer__item--active' : 'explorer__item'
+                    }
+                    onClick={(event) => {
+                      if (event.shiftKey) {
+                        store().toggleEntitySelection(entity.id);
+                      } else {
+                        store().selectEntity(entity.id);
+                      }
+                    }}
+                    title={`${entity.kind} · layer ${layer?.name ?? '?'}${layer?.locked ? ' · LOCKED' : ''} — Shift+click for multi-select`}
+                  >
+                    <span
+                      className="explorer__entity-dot"
+                      style={{ background: entity.color }}
+                      aria-hidden="true"
+                    />
+                    <span className="explorer__item-label">{entity.name}</span>
+                    <span className="explorer__item-meta">{entity.kind}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title={`Delete ${entity.name}`}
+                    aria-label={`Delete ${entity.name}`}
+                    onClick={() => store().deleteEntity(entity.id)}
+                  >
+                    <TrashIcon width={13} height={13} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="explorer__add-row" aria-label="Add object">
           {ADD_KINDS.map(({ kind, label, Icon }) => (
             <Button
               key={kind}
               small
-              onClick={() => onAddEntity(kind)}
-              title={`Add ${kind} entity`}
-              aria-label={`Add ${kind} entity`}
+              onClick={() => store().addEntity(kind)}
+              title={`Add ${kind} object (placed on the Objects layer)`}
+              aria-label={`Add ${kind} object`}
             >
               <Icon width={13} height={13} /> {label}
             </Button>
           ))}
         </div>
+      </div>
+
+      {/* ---------------------------------------------------------------- hotspots */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">Hotspots — {activeScene.hotspots.length}</span>
+        </div>
+        {activeScene.hotspots.length === 0 ? (
+          <p className="explorer__empty">
+            None yet. Use the Hotspot Rect / Circle / Polygon tools in the viewport toolbar.
+          </p>
+        ) : (
+          <ul className="explorer__list">
+            {activeScene.hotspots.map((hotspot) => (
+              <li key={hotspot.id} className="explorer__entity-row">
+                <button
+                  type="button"
+                  className={
+                    hotspot.id === selectedHotspotId
+                      ? 'explorer__item explorer__item--active'
+                      : 'explorer__item'
+                  }
+                  onClick={() => store().selectHotspot(hotspot.id)}
+                  title={`${hotspot.shape} hotspot · priority ${hotspot.priority}`}
+                >
+                  <span className="explorer__item-label">{hotspot.name}</span>
+                  <span className="explorer__item-meta">
+                    {hotspot.shape} · p{hotspot.priority}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="explorer__entity-delete"
+                  title={`Duplicate hotspot "${hotspot.name}"`}
+                  aria-label={`Duplicate hotspot ${hotspot.name}`}
+                  onClick={() => store().duplicateHotspot(hotspot.id)}
+                >
+                  <CopyIcon width={13} height={13} />
+                </button>
+                <button
+                  type="button"
+                  className="explorer__entity-delete"
+                  title={`Delete hotspot "${hotspot.name}"`}
+                  aria-label={`Delete hotspot ${hotspot.name}`}
+                  onClick={() => store().deleteHotspot(hotspot.id)}
+                >
+                  <TrashIcon width={13} height={13} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* ----------------------------------------------------------- walkable areas */}
+      <div className="explorer__section">
+        <div className="explorer__section-row">
+          <span className="explorer__section-title">
+            Walkable Areas — {activeScene.walkAreas.length}
+          </span>
+        </div>
+        {activeScene.walkAreas.length === 0 ? (
+          <p className="explorer__empty">
+            None yet. Use the Walk Area tool in the viewport toolbar.
+          </p>
+        ) : (
+          <ul className="explorer__list">
+            {activeScene.walkAreas.map((area) => (
+              <li key={area.id}>
+                <div className="explorer__entity-row">
+                  <button
+                    type="button"
+                    className={
+                      area.id === selectedWalkAreaId
+                        ? 'explorer__item explorer__item--active'
+                        : 'explorer__item'
+                    }
+                    onClick={() => store().selectWalkArea(area.id, null)}
+                    title={`${area.points.length} points · ${area.obstacles.length} obstacle(s)`}
+                  >
+                    <span className="explorer__item-label">{area.name}</span>
+                    <span className="explorer__item-meta">
+                      {area.points.length}pts · {area.obstacles.length} obs
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="explorer__entity-delete"
+                    title={`Delete walkable area "${area.name}"`}
+                    aria-label={`Delete walkable area ${area.name}`}
+                    onClick={() => store().deleteWalkArea(area.id)}
+                  >
+                    <TrashIcon width={13} height={13} />
+                  </button>
+                </div>
+                {area.id === selectedWalkAreaId &&
+                  area.obstacles.map((obstacle) => (
+                    <div key={obstacle.id} className="explorer__obstacle-row">
+                      <button
+                        type="button"
+                        className={
+                          obstacle.id === selectedWalkObstacleId
+                            ? 'explorer__item explorer__item--active explorer__item--nested'
+                            : 'explorer__item explorer__item--nested'
+                        }
+                        onClick={() => store().selectWalkArea(area.id, obstacle.id)}
+                        title={`${obstacle.points.length} points`}
+                      >
+                        <span className="explorer__item-label">{obstacle.name}</span>
+                        <span className="explorer__item-meta">obstacle</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="explorer__entity-delete"
+                        title={`Remove obstacle "${obstacle.name}"`}
+                        aria-label={`Remove obstacle ${obstacle.name}`}
+                        onClick={() => store().removeWalkObstacle(area.id, obstacle.id)}
+                      >
+                        <TrashIcon width={13} height={13} />
+                      </button>
+                    </div>
+                  ))}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="explorer__section explorer__spawn">

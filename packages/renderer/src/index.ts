@@ -1,3 +1,11 @@
 export { PhaserRuntime } from './PhaserRuntime.js';
-export { hexToNumber, toRenderModel } from './types.js';
-export type { RenderEntityModel, RenderModel, RuntimeCallbacks, RuntimeState } from './types.js';
+export { backgroundTextureKey, hexToNumber, toRenderModel } from './types.js';
+export type {
+  RenderBackgroundModel,
+  RenderEntityModel,
+  RenderHotspotModel,
+  RenderModel,
+  RenderWalkModel,
+  RuntimeCallbacks,
+  RuntimeState,
+} from './types.js';
